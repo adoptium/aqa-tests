@@ -1765,7 +1765,7 @@ def generateJob (newJobs, childTest, testJobName) {
  * (worst of test + infra) so that infrastructure failures are visible but rerun decisions are driven
  * purely by test outcomes.
 */
-def triggerRerunJob (String originalJobStatus, String originalTestStatus, Map rerunTestJobParams = null) {
+def triggerRerunJob (String originalJobStatus, String originalTestStatus, Map rerunTestJobParams = null, String originalInfraJobStatus = 'SUCCESS') {
 	if (!JOB_NAME.contains("_rerun") && !JOB_NAME.contains("_testList_") && !JOB_NAME.contains("_iteration_")) {
 		int rerunIterations = params.RERUN_ITERATIONS ? params.RERUN_ITERATIONS.toInteger() : 0
 		if ((rerunIterations > 0 && env.FAILED_TESTS?.trim()) || (params.RERUN_FAILURE && rerunTestJobParams)) {
@@ -1841,7 +1841,7 @@ def triggerRerunJob (String originalJobStatus, String originalTestStatus, Map re
 				if (rerunTestJobs) {
 					echo "Triggering rerun jobs in parallel ..."
 					def childJobs = parallel rerunTestJobs
-					def rerunResults = archiveChildJobTap(childJobs, originalTestStatus, originalJobStatus)
+					def rerunResults = archiveChildJobTap(childJobs, originalTestStatus, originalJobStatus, originalInfraJobStatus)
 					if (env.JDK_IMPL == "openj9" || env.JDK_IMPL == "ibm") {
 						currentBuild.result = originalJobStatus
 					} else {
@@ -1889,11 +1889,14 @@ def sortByProjectName(jobs) {
 }
 
 // update to return worst child job status, and failure test job parameters.
-def archiveChildJobTap(childJobs, originalTestStatus = 'SUCCESS', originalJobStatus = 'SUCCESS') {
+def archiveChildJobTap(childJobs, originalTestStatus = 'SUCCESS', originalJobStatus = 'SUCCESS', originalInfraJobStatus = 'SUCCESS') {
 	node (env.SETUP_LABEL) {
 		def childTestJobParams = [:]
 		def currentJobStatus = 'SUCCESS';
 		def currentTestStatus = 'SUCCESS';
+		// Worst job status among children whose job is worse than their own test outcome (infrastructure
+		// degradation such as passing tests but failed cleanup).
+		def currentInfraJobStatus = 'SUCCESS';
 		forceCleanWS()
 		try {
 			def buildPaths = ""
@@ -1937,6 +1940,9 @@ def archiveChildJobTap(childJobs, originalTestStatus = 'SUCCESS', originalJobSta
 					if (isWorseThan( childJobResult, currentJobStatus)) {
 						currentJobStatus = childJobResult
 					}
+					if (isWorseThan( childJobResult, childTestResult) && isWorseThan( childJobResult, currentInfraJobStatus)) {
+						currentInfraJobStatus = childJobResult
+					}
 					if (isWorseThan( effectiveTestResult, currentTestStatus)) {
 						currentTestStatus = effectiveTestResult
 					}
@@ -1972,6 +1978,11 @@ def archiveChildJobTap(childJobs, originalTestStatus = 'SUCCESS', originalJobSta
 						"""
 			}
 			childJobStatus += "</table>"
+			// A rerun does not supersede infrastructure degradation seen in the original children (e.g. a child
+			// whose tests passed but whose cleanup failed): keep it even when that child was rerun cleanly.
+			if (isWorseThan(originalInfraJobStatus, currentJobStatus)) {
+				currentJobStatus = originalInfraJobStatus
+			}
 			// If the original was worse than UNSTABLE (a child FAILURE) but that child was not rerun
 			// (e.g. RERUN_FAILURE is off), it is still failed: don't let the capped _rerun job hide it.
 			if (!hasFailedChildRerun) {
@@ -2022,7 +2033,7 @@ def archiveChildJobTap(childJobs, originalTestStatus = 'SUCCESS', originalJobSta
 		} finally {
 			forceCleanWS()
 		}
-		return [jobStatus: currentJobStatus, testStatus: currentTestStatus, jobParams: childTestJobParams]
+		return [jobStatus: currentJobStatus, testStatus: currentTestStatus, jobParams: childTestJobParams, infraJobStatus: currentInfraJobStatus]
 	}
 }
 

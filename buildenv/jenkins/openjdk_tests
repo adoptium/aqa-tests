@@ -532,7 +532,7 @@ timestamps{
             } else if ( env.PARALLEL != 'None' && currentBuild.result != 'FAILURE' && currentBuild.result != 'ABORTED') {
                 def parallelResults = jenkinsfile.runParallelTests()
                 if ( parallelResults.testStatus != 'SUCCESS' ) {
-                    jenkinsfile.triggerRerunJob(parallelResults.jobStatus, parallelResults.testStatus, parallelResults.jobParams)
+                    jenkinsfile.triggerRerunJob(parallelResults.jobStatus, parallelResults.testStatus, parallelResults.jobParams, parallelResults.infraJobStatus)
                 } else {
                     currentBuild.result = env.jobStatus
                     jenkinsfile.annotateInfraFailure('SUCCESS', env.jobStatus)
