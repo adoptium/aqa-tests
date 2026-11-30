@@ -936,14 +936,21 @@ def runTest( ) {
 		if (env.BUILD_LIST.startsWith('perf')) {
 			checkDacapoH2Metric()
 		}
-		// Check if any iterations ran and accumulated results
-		if (env.ITER_COUNT.toInteger() == 0) {
-			env.testStatus = 'NOT_RUN'
-			env.jobStatus = 'FAILURE'
-			echo 'Could not find test result, set test result to FAILURE.'
+		// Check that every requested iteration produced a result summary. Fail the job if any is missing,
+		// but do not overwrite test outcomes already collected (UNSTABLE/FAILURE are kept; a still-unresolved
+		// NOT_FINISHED is resolved later by annotateInfraFailure()).
+		def count = env.ITER_COUNT.toInteger()
+		if (count < ITERATIONS) {
+			if (count == 0) {
+				env.testStatus = 'NOT_RUN'
+			}
+			if (isWorseThan('FAILURE', env.jobStatus)) {
+				env.jobStatus = 'FAILURE'
+			}
+			echo "Missing iteration summaries: found ${count} of ${ITERATIONS}."
 			def summary = createBadgeSummary("symbol-close-circle-outline plugin-ionicons-api")
-			appendSummaryText(summary,"TEST BUILD FAILURE!")
-		} 
+			appendSummaryText(summary, (count == 0) ? "TEST BUILD FAILURE!" : "MISSING TEST RESULTS: ${count} of ${ITERATIONS} iterations")
+		}
 	}
 }
 
