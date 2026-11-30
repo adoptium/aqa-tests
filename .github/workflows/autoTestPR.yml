@@ -62,6 +62,7 @@ jobs:
             triggered by @${{ github.event.comment.user.login }}
           commit-message: |
             AUTO: ${{ steps.title.outputs.title }}
+
             - related: ${{ github.event.comment.html_url }}
           branch: 'autoTestPR'
           branch-suffix: 'random'
