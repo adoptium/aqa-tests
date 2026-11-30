@@ -1844,16 +1844,16 @@ def triggerRerunJob (String originalJobStatus, String originalTestStatus, Map re
 					def rerunResults = archiveChildJobTap(childJobs, originalTestStatus, originalJobStatus)
 					if (env.JDK_IMPL == "openj9" || env.JDK_IMPL == "ibm") {
 						currentBuild.result = originalJobStatus
-					} else if ( originalTestStatus == 'ABORTED') {
-						// Set job status to the worst result among its parallel branches including rerun branch.
-						env.testStatus = 'ABORTED'
-						currentBuild.result = 'ABORTED'
 					} else {
-						env.testStatus = rerunResults.testStatus
-						currentBuild.result = rerunResults.jobStatus
+						// An aborted original stays aborted, but test and job status are decided separately: a child can
+						// have passing tests and an aborted job (e.g. aborted during cleanup). Only an ABORTED test status
+						// keeps the test outcome ABORTED; otherwise the test status comes from the reruns.
+						env.testStatus = (originalTestStatus == 'ABORTED') ? 'ABORTED' : rerunResults.testStatus
+						currentBuild.result = (originalJobStatus == 'ABORTED') ? 'ABORTED' : rerunResults.jobStatus
 					}
-					// Annotate if any rerun child had infra degrade its result past its test outcome
-					annotateInfraFailure(rerunResults.testStatus ?: env.testStatus, currentBuild.result)
+					// Rewrite the header from the final env.testStatus / job status so the page and the exported variable
+					// agree, and annotate if infra degraded the job past its test outcome.
+					annotateInfraFailure(env.testStatus, currentBuild.result)
 				}
 			}
 		} else {
@@ -1922,25 +1922,20 @@ def archiveChildJobTap(childJobs, originalTestStatus = 'SUCCESS', originalJobSta
 					if ( originalTestStatus == "SUCCESS" && (childJobResult == "FAILURE" || childTestNotFinished) ) {
 						childTestJobParams << parallelTestParams.findAll {it.key == name}
 					}
-					// In the rerun pass, a rerun job must not be worse than the original it reruns:
-					//  - <parent>_testList_N_rerun / <parent>_iteration_N_rerun reruns a FAILURE child, so it is capped at the original (FAILURE) status;
+					// In the rerun pass, a rerun job's TEST outcome must not be worse than the original it reruns:
+					//  - <parent>_testList_N_rerun / <parent>_iteration_N_rerun reruns a FAILURE child, so it is capped at the original test status;
 					//  - <parent>_rerun reruns failed tests of the other children (originally UNSTABLE), so it is capped at UNSTABLE.
-					// The capped results are then combined (worst wins).
-					def effectiveJobResult = childJobResult
+					// The cap is for test outcomes only. The Jenkins job result is aggregated as it actually was, so an
+					// infrastructure failure or abort of a rerun (e.g. passing tests but failed cleanup) stays visible.
 					def effectiveTestResult = childTestResult
-					if (originalTestStatus != "SUCCESS" || originalJobStatus != "SUCCESS") {
-						def failedChildRerun = isFailedChildRerun(name)
-						def jobCap = (failedChildRerun || !isWorseThan(originalJobStatus, 'UNSTABLE')) ? originalJobStatus : 'UNSTABLE'
-						def testCap = (failedChildRerun || !isWorseThan(originalTestStatus, 'UNSTABLE')) ? originalTestStatus : 'UNSTABLE'
-						if (isWorseThan(effectiveJobResult, jobCap)) {
-							effectiveJobResult = jobCap
-						}
+					if (originalTestStatus != "SUCCESS") {
+						def testCap = (isFailedChildRerun(name) || !isWorseThan(originalTestStatus, 'UNSTABLE')) ? originalTestStatus : 'UNSTABLE'
 						if (isWorseThan(effectiveTestResult, testCap)) {
 							effectiveTestResult = testCap
 						}
 					}
-					if (isWorseThan( effectiveJobResult, currentJobStatus)) {
-						currentJobStatus = effectiveJobResult
+					if (isWorseThan( childJobResult, currentJobStatus)) {
+						currentJobStatus = childJobResult
 					}
 					if (isWorseThan( effectiveTestResult, currentTestStatus)) {
 						currentTestStatus = effectiveTestResult
