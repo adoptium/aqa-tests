@@ -206,12 +206,59 @@ elif [ $SPEC = "linux_390-64" ]; then
 elif [ $SPEC = "win_aarch64" ]; then
 	wget -q https://ci.adoptium.net/job/Build_Arctic_aarch64_windows/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
 else
-    wget -q https://ci.adoptium.net/job/Build_Arctic/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
+    #wget -q https://ci.adoptium.net/job/Build_Arctic/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
+    echo "Getting https://ci.adoptium.net/job/UploadFile/145/artifact/upload/arctic-0.8.1.jar"
+    wget https://ci.adoptium.net/job/UploadFile/145/artifact/upload/arctic-0.8.1.jar
 fi
 
 mv arctic-0.8.1.jar ${LIB_DIR}/arctic.jar
 
 cp $JENKINS_HOME_DIR/jck_run/arctic/$OSNAME/player.properties .
+
+echo "TEMP: Adding new edge tolerance setting to player.properties"
+echo "" >> player.properties
+echo "############### NEW ################" >> player.properties
+echo "arctic.common.backend.nativeCaptureTool.linux = gnome-screenshot" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.enabled = true" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.tolerance = 2" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.margin = 2" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.shadow.darkness = 0.6" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.shadow.tolerance = 3" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.boundary.top = 30" >> player.properties
+echo "arctic.player.backend.sc.pixel.background.boundary.bottom = 20" >> player.properties
+echo "arctic.player.backend.sc.pixel.background.boundary.left = 20" >> player.properties
+echo "arctic.player.backend.sc.pixel.background.boundary.right = 20" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.gradient = 24" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.radius = 1" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.maxExcused = 0.10" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.align.vertical.enabled = true" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.align.vertical.maxShift = 8" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.blend.overshoot = 1.0" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.patch.maxShift = 8" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.maxUnexcused = 30" >> player.properties
+
+# Add "edge" to the pixel checks sequence (after "confidence", matching its run priority) if not already present
+EDGE_CHECK_SED='/^arctic\.player\.backend\.sc\.pixel\.checks/{/(=|,)[[:space:]]*edge[[:space:]]*(,|$)/!s/confidence[[:space:]]*,/confidence, edge,/;}'
+if [ $OSNAME = "mac" ]; then
+  sed -i '' -E "$EDGE_CHECK_SED" player.properties
+else
+  sed -i -E "$EDGE_CHECK_SED" player.properties
+fi
+
 echo "Player properties line is $PPROP_LINE"
 if [ $OSNAME = "mac" ]; then
   sed -i '' "$PPROP_LINE" player.properties
