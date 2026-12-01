@@ -1,0 +1,730 @@
+"""
+test_pipeline.py
+
+Tests that run the REAL buildenv/jenkins/retestClosedIssues.groovy.
+
+The pipeline script is loaded by pipeline_harness.groovy, which stubs only the
+Jenkins steps (stage, node, build, ...).  The shell steps really run, so these
+tests exercise, in one pass:
+
+    exclude_parser.py -> issue_status.py -> (Groovy filtering, platform expansion,
+    target resolution, deduplication, job selection, result classification,
+    summary) -> remove_exclusions.py -> git
+
+Only the network is faked: issue tracker answers (via tests/fake_http), the
+raw.githubusercontent.com existence probes, and Grinder job results.
+
+These tests replace the earlier pure-Python "mirrors" of the Groovy logic, which
+could not notice when the Groovy changed.
+
+Requires groovy, bash, jq, git and python3 on a POSIX system (Linux or WSL);
+otherwise the tests are skipped.
+
+Run with:
+    python3 -m unittest discover -s scripts/disabled_tests/tests -p 'test_pipeline*.py'
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from pipeline_support import (  # noqa: E402
+    PipelineWorkspace,
+    call_pipeline_functions,
+    gh_issue_web_url,
+    requires_pipeline_tools,
+)
+
+MAIN_PL = 'openjdk/excludes/ProblemList_openjdk21.txt'
+
+
+def issue(n: int) -> str:
+    return gh_issue_web_url(n)
+
+
+def pl(test: str, n: int, platform: str) -> str:
+    """One ProblemList line."""
+    return f'{test} {issue(n)} {platform}'
+
+
+# ===========================================================================
+# Helper functions defined in the pipeline script.
+# Each class makes ONE Groovy call in setUpClass: starting Groovy is slow.
+# ===========================================================================
+
+NOTHING = ['/no-url-contains-this/']        # every existence probe answers "not found"
+
+
+@requires_pipeline_tools
+class TestStripTestSuffix(unittest.TestCase):
+    """stripTestSuffix() in retestClosedIssues.groovy."""
+
+    CASES = {
+        'com/sun/jdi/Test.java':    'com/sun/jdi/Test.java',   # nothing to strip
+        'java/lang/Basic.java#id0': 'java/lang/Basic.java',    # exclusion id
+        'java/lang/Basic.java#123': 'java/lang/Basic.java',
+        'java/net/test.sh#foo':     'java/net/test.sh',
+        'NoExtension':              'NoExtension',             # no extension
+        'a/b.c/Test.java#id1':      'a/b.c/Test.java',         # dots in directories
+        'a/b.tar.gz#x':             'a/b.tar.gz',              # keeps the last extension
+        'a/Test.JAVA#x':            'a/Test.JAVA#x',           # only lower-case extensions
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        calls = [{'method': 'stripTestSuffix', 'args': [p]} for p in cls.CASES]
+        cls.results = dict(zip(cls.CASES, (r['value'] for r in call_pipeline_functions(cls, calls))))
+
+    def test_suffixes(self):
+        for path, expected in self.CASES.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.results[path], expected)
+
+
+@requires_pipeline_tools
+class TestResolveTarget(unittest.TestCase):
+    """resolveTarget() and githubFileExists() in retestClosedIssues.groovy."""
+
+    RAW = 'https://raw.githubusercontent.com/'
+
+    @classmethod
+    def setUpClass(cls):
+        def call(test, jdk, existing=None):
+            c = {'method': 'resolveTarget', 'args': [test, jdk]}
+            if existing is not None:
+                c['existingContains'] = existing
+            return c
+
+        names = ['jdk8_none', 'jdk8_langtools', 'jdk25_none', 'jdk25_first_hit',
+                 'jdk25_plain_repo', 'jdk21_raw_url']
+        calls = [
+            call('a/T.java', '8', NOTHING),
+            call('tools/T.java', '8', ['/langtools/test/']),
+            call('a/T.java', '25', NOTHING),
+            call('a/T.java', '25', ['jdk25u/master/test/jdk/']),
+            call('a/T.java', '25', ['openjdk/jdk25/master/test/hotspot/']),
+            call('a/T.java', '21', ['/test/jdk/']),
+        ]
+        for version in ('all', '8+', 'valhalla'):
+            names.append('nonnumeric_' + version)
+            calls.append(call('a/T.java', version, NOTHING))
+        cls.r = dict(zip(names, call_pipeline_functions(cls, calls)))
+
+    def test_jdk8_probes_jdk_hotspot_langtools_in_order(self):
+        r = self.r['jdk8_none']
+        self.assertEqual(r['value'], {'target': None, 'url': None})
+        self.assertEqual(r['probes'], [
+            self.RAW + 'openjdk/jdk8u/master/jdk/test/a/T.java',
+            self.RAW + 'openjdk/jdk8u/master/hotspot/test/a/T.java',
+            self.RAW + 'openjdk/jdk8u/master/langtools/test/a/T.java',
+        ])
+
+    def test_jdk8_langtools_fallback(self):
+        self.assertEqual(self.r['jdk8_langtools']['value']['target'], 'langtools_custom')
+
+    def test_jdk11_plus_probes_six_urls_u_repo_first(self):
+        base_u, base = 'openjdk/jdk25u/master', 'openjdk/jdk25/master'
+        self.assertEqual([p.split('githubusercontent.com/')[1] for p in self.r['jdk25_none']['probes']], [
+            f'{base_u}/test/jdk/a/T.java', f'{base_u}/test/hotspot/a/T.java',
+            f'{base_u}/test/langtools/a/T.java',
+            f'{base}/test/jdk/a/T.java', f'{base}/test/hotspot/a/T.java',
+            f'{base}/test/langtools/a/T.java',
+        ])
+
+    def test_first_hit_wins_and_stops_probing(self):
+        r = self.r['jdk25_first_hit']
+        self.assertEqual(r['value']['target'], 'jdk_custom')
+        self.assertIn('jdk25u', r['value']['url'])
+        self.assertEqual(len(r['probes']), 1)
+
+    def test_falls_through_to_plain_repo(self):
+        r = self.r['jdk25_plain_repo']
+        self.assertEqual(r['value']['target'], 'hotspot_custom')
+        self.assertNotIn('jdk25u', r['value']['url'])
+
+    def test_returned_url_is_the_github_blob_url(self):
+        r = self.r['jdk21_raw_url']
+        self.assertTrue(r['value']['url'].startswith('https://github.com/openjdk/jdk21u/blob/master/'))
+        self.assertEqual(r['probes'], [self.RAW + 'openjdk/jdk21u/master/test/jdk/a/T.java'])
+
+    def test_non_numeric_version_makes_no_probes(self):
+        for version in ('all', '8+', 'valhalla'):
+            with self.subTest(version=version):
+                r = self.r['nonnumeric_' + version]
+                self.assertEqual(r['value'], {'target': None, 'url': None})
+                self.assertEqual(r['probes'], [])
+
+
+@requires_pipeline_tools
+class TestSelectJobGroups(unittest.TestCase):
+    """selectJobGroups() keeps every test's platforms together when capping jobs."""
+
+    LINUX = ('s390x_linux', 'ppc64le_linux', 'x86-64_linux', 'aarch64_linux')
+
+    @staticmethod
+    def job(jdk, test, platform):
+        return {'JDK_VERSION': jdk, 'CUSTOM_TARGET': test, 'TARGET': 'jdk_custom', 'PLATFORM': platform}
+
+    @classmethod
+    def setUpClass(cls):
+        job, linux = cls.job, cls.LINUX
+        mixed = [job('21', f'l/T{n}.java', p) for n in range(10) for p in linux]
+        mixed += [job('21', f's/S{n}.java', 'x86-64_mac') for n in range(5)]
+        three = [job('21', f'l/T{n}.java', p) for n in range(3) for p in linux]
+        one_group = [job('21', 'l/T.java', p) for p in linux] + [job('21', 's/S.java', 'x86-64_mac')]
+        two_jdks = [job('17', 'a/X.java', 'x86-64_linux'), job('21', 'a/X.java', 'x86-64_linux')]
+        singles = [job('21', f'a/T{n}.java', 'x86-64_linux') for n in range(6)]
+
+        calls, cls.names = [], []
+
+        def add(name, jobs, cap):
+            cls.names.append(name)
+            calls.append({'method': 'selectJobGroups', 'args': [jobs, cap]})
+
+        for i in range(8):                       # random: repeat to catch a split group
+            add(f'mixed{i}', mixed, 18)
+        add('oversized', one_group, 3)
+        add('fits', three, 100)
+        add('skips_one', three, 8)
+        add('two_jdks', two_jdks, 1)
+        for i in range(40):                      # random: every group should come up
+            add(f'single{i}', singles, 2)
+        cls.r = {n: r['value'] for n, r in zip(cls.names, call_pipeline_functions(cls, calls))}
+
+    def test_groups_are_never_split(self):
+        for i in range(8):
+            sel = self.r[f'mixed{i}']
+            self.assertLessEqual(len(sel['selected']), 18)
+            by_test = {}
+            for j in sel['selected']:
+                by_test.setdefault(j['CUSTOM_TARGET'], []).append(j['PLATFORM'])
+            for test, plats in by_test.items():
+                want = 4 if test.startswith('l/') else 1
+                self.assertEqual(len(plats), want, f'{test} was split: {plats}')
+
+    def test_group_larger_than_cap_is_reported_not_split(self):
+        sel = self.r['oversized']
+        self.assertEqual(sel['oversized'], ['jdk21|l/T.java'])
+        self.assertEqual([j['CUSTOM_TARGET'] for j in sel['selected']], ['s/S.java'])
+
+    def test_everything_fits_everything_selected(self):
+        sel = self.r['fits']
+        self.assertEqual(len(sel['selected']), 12)
+        self.assertEqual(sel['skipped'], [])
+
+    def test_skipped_groups_are_reported(self):
+        sel = self.r['skips_one']
+        self.assertEqual(len(sel['selected']), 8)
+        self.assertEqual(len(sel['skipped']), 1)
+
+    def test_same_test_on_different_jdks_is_separate_groups(self):
+        self.assertEqual(len(self.r['two_jdks']['selected']), 1)
+
+    def test_every_group_is_eventually_chosen(self):
+        seen = set()
+        for i in range(40):
+            seen.update(j['CUSTOM_TARGET'] for j in self.r[f'single{i}']['selected'])
+        self.assertEqual(len(seen), 6)
+
+
+# ===========================================================================
+# Whole pipeline: the real scripts end to end.
+# Each class runs the pipeline ONCE in setUpClass; its tests assert on the run.
+# ===========================================================================
+
+def _closed(ws, *numbers, labels=('fixed',)):
+    for n in numbers:
+        ws.fake_github_issue(n, 'closed', labels)
+
+
+@requires_pipeline_tools
+class TestEndToEndUnexclusion(unittest.TestCase):
+    """
+    One run covering the behaviours that matter most:
+    parse -> filter -> expand platforms -> Grinder -> summary -> unexclude -> commit.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        ws = cls.ws = PipelineWorkspace(cls)
+        ws.add_problemlist(
+            MAIN_PL,
+            pl('t/AllLinux.java', 1, 'linux-all'),           # needs all 4 linux jobs to pass
+            pl('t/Single.java', 2, 'linux-x64'),             # one platform
+            pl('t/OneFails.java', 3, 'linux-all'),           # one platform fails -> kept
+            pl('t/StillOpen.java', 4, 'linux-x64'),          # issue still open -> not retested
+            pl('t/Multi.java#id0', 5, 'linux-x64'),          # exclusion id suffix
+            pl('t/Multi.java#id1', 5, 'linux-x64'),          # duplicate after the suffix is stripped
+            pl('t/Aborted.java', 6, 'linux-x64'),
+        )
+        _closed(ws, 1, 2, 3, 5, 6)
+        ws.fake_github_issue(4, 'open')
+        cls.run_ = ws.run(
+            params={'JDK_VERSIONS': '21'},
+            job_results={
+                'jdk21|aarch64_linux|t/OneFails.java': 'FAILURE',
+                'jdk21|x86-64_linux|t/Aborted.java': 'ABORTED',
+            })
+        cls.final = ws.read_problemlist(MAIN_PL)
+
+    def test_pipeline_completes(self):
+        self.assertIsNone(self.run_.failure)
+
+    def test_exclude_file_travels_from_parser_to_remover(self):
+        """The parser's EXCLUDE_FILE must reach the record keys the remover receives."""
+        keys = self.run_.env['PASSING_KEYS'].splitlines()
+        self.assertTrue(keys)
+        self.assertTrue(all(k.endswith('|' + MAIN_PL) for k in keys), keys)
+
+    def test_only_closed_issues_are_retested(self):
+        tests = {t for _, t, _ in self.run_.launched_tests()}
+        self.assertNotIn('t/StillOpen.java', tests)
+
+    def test_linux_all_expands_to_four_platforms(self):
+        self.assertEqual(self.run_.platforms_for('t/AllLinux.java'),
+                         ['aarch64_linux', 'ppc64le_linux', 's390x_linux', 'x86-64_linux'])
+
+    def test_exclusion_id_suffix_is_stripped_and_duplicates_collapse(self):
+        self.assertEqual(self.run_.platforms_for('t/Multi.java'), ['x86-64_linux'])
+
+    def test_grinder_gets_a_resolved_target_and_no_tracker_fields(self):
+        params = next(j['params'] for j in self.run_.launched if j['params']['CUSTOM_TARGET'] == 't/Single.java')
+        self.assertEqual(params['TARGET'], 'jdk_custom')
+        for field in ('ISSUE_TRACKER', 'ISSUE_TRACKER_STATUS', 'EXCLUDE_FILE', 'ISSUE_TRACKED_FIXED_JDKS'):
+            self.assertNotIn(field, params)
+
+    def test_passing_all_platforms_removes_the_whole_line(self):
+        self.assertNotIn('t/AllLinux.java', self.final)
+        self.assertNotIn('t/Single.java', self.final)
+
+    def test_one_failing_platform_keeps_the_exclusion(self):
+        """linux-all cannot be removed unless every linux platform passed."""
+        self.assertIn('t/OneFails.java', self.final)
+
+    def test_open_issue_is_untouched(self):
+        self.assertIn('t/StillOpen.java', self.final)
+
+    def test_aborted_grinder_is_reported_and_keeps_the_exclusion(self):
+        self.assertIn('aborted', self.run_.description)
+        self.assertIn('t/Aborted.java', self.final)
+
+    def test_summary_counts(self):
+        self.assertTrue(self.run_.description.startswith('jdk21: '), self.run_.description)
+
+    def test_change_is_committed_on_a_new_branch(self):
+        self.assertEqual(self.ws.current_branch(), 'auto-unexclude-42')
+        self.assertEqual(self.ws.git_log_subjects()[0], 'chore: remove exclusions for tests that now pass')
+
+    def test_no_push_without_github_user_but_a_patch_is_archived(self):
+        self.assertEqual(self.run_.pushes, [])
+        self.assertEqual(self.run_.archived, ['unexclude-build-42.patch'])
+        self.assertIn('No push (GITHUB_USER blank)', self.run_.description)
+
+
+@requires_pipeline_tools
+class TestSameBasenameProblemLists(unittest.TestCase):
+    """
+    The main, alpine and vendors/* directories each have a ProblemList_openjdk21.txt.
+    A pass must only unexclude the line in the file it came from (EXCLUDE_FILE).
+    """
+
+    ALPINE = 'openjdk/excludes/alpine/ProblemList_openjdk21.txt'
+    VENDOR = 'openjdk/excludes/vendors/eclipse/ProblemList_openjdk21.txt'
+
+    @classmethod
+    def setUpClass(cls):
+        ws = cls.ws = PipelineWorkspace(cls)
+        ws.add_problemlist(MAIN_PL, pl('t/Same.java', 10, 'linux-x64'))     # open: must survive
+        ws.add_problemlist(cls.ALPINE, pl('t/Same.java', 11, 'linux-x64'))  # closed + passes
+        ws.add_problemlist(cls.VENDOR, pl('t/Same.java', 12, 'linux-x64'))  # closed + passes
+        ws.fake_github_issue(10, 'open')
+        _closed(ws, 11, 12)
+        cls.run_ = ws.run(params={'JDK_IMPL': 'eclipse'})
+
+    def test_pipeline_completes(self):
+        self.assertIsNone(self.run_.failure)
+
+    def test_each_closed_file_is_retested_separately(self):
+        self.assertEqual(len(self.run_.launched), 2)
+        keys = sorted(self.run_.env['PASSING_KEYS'].splitlines())
+        self.assertEqual(keys, sorted([
+            f'jdk21|x86-64_linux|t/Same.java|{self.ALPINE}',
+            f'jdk21|x86-64_linux|t/Same.java|{self.VENDOR}',
+        ]))
+
+    def test_only_the_files_that_passed_are_edited(self):
+        self.assertNotIn('t/Same.java', self.ws.read_problemlist(self.ALPINE))
+        self.assertNotIn('t/Same.java', self.ws.read_problemlist(self.VENDOR))
+
+    def test_main_file_with_an_open_issue_is_untouched(self):
+        """Regression: without EXCLUDE_FILE the remover edited the main file."""
+        self.assertIn('t/Same.java', self.ws.read_problemlist(MAIN_PL))
+
+
+@requires_pipeline_tools
+class TestVendorDirectoriesNeedJdkImpl(unittest.TestCase):
+    """vendors/<JDK_IMPL> is only scanned when JDK_IMPL names it."""
+
+    VENDOR = 'openjdk/excludes/vendors/eclipse/ProblemList_openjdk21.txt'
+
+    @classmethod
+    def setUpClass(cls):
+        def run(params):
+            ws = PipelineWorkspace(cls)
+            ws.add_problemlist(MAIN_PL, pl('t/Main.java', 1, 'linux-x64'))
+            ws.add_problemlist(cls.VENDOR, pl('t/Vendor.java', 2, 'linux-x64'))
+            _closed(ws, 1, 2)
+            return ws.run(params=params)
+        cls.without = run({})
+        cls.with_impl = run({'JDK_IMPL': 'eclipse'})
+
+    def test_vendor_file_ignored_by_default(self):
+        self.assertEqual([t for _, t, _ in self.without.launched_tests()], ['t/Main.java'])
+
+    def test_vendor_file_scanned_when_selected(self):
+        self.assertEqual([t for _, t, _ in self.with_impl.launched_tests()], ['t/Main.java', 't/Vendor.java'])
+
+
+@requires_pipeline_tools
+class TestPlatformExpansionEndToEnd(unittest.TestCase):
+    """What ProblemList platform tokens become in Grinder launches."""
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        ws.add_problemlist(
+            MAIN_PL,
+            pl('t/Generic.java', 1, 'generic-all'),
+            pl('t/Mixed.java', 2, 'macosx-all,linux-ppc64le'),
+            pl('t/Solaris.java', 3, 'solaris-sparcv9'),
+            pl('t/Windows.java', 4, 'windows-all'),
+            pl('t/Aix.java', 5, 'aix-all'),
+        )
+        _closed(ws, 1, 2, 3, 4, 5)
+        cls.run_ = ws.run()
+
+    def test_generic_all_is_nine_platforms(self):
+        self.assertEqual(len(self.run_.platforms_for('t/Generic.java')), 9)
+
+    def test_comma_separated_tokens_are_each_expanded(self):
+        self.assertEqual(self.run_.platforms_for('t/Mixed.java'),
+                         ['aarch64_mac', 'ppc64le_linux', 'x86-64_mac'])
+
+    def test_unknown_platform_passes_through_unchanged(self):
+        self.assertEqual(self.run_.platforms_for('t/Solaris.java'), ['sparcv9_solaris'])
+
+    def test_windows_and_aix(self):
+        self.assertEqual(self.run_.platforms_for('t/Windows.java'), ['aarch64_windows', 'x86-64_windows'])
+        self.assertEqual(self.run_.platforms_for('t/Aix.java'), ['ppc64_aix'])
+
+    def test_a_platform_the_remover_does_not_know_never_blocks_the_run(self):
+        self.assertIsNone(self.run_.failure)
+
+
+@requires_pipeline_tools
+class TestMaxGrinders(unittest.TestCase):
+    """MAX_GRINDERS caps jobs without splitting a test's platforms."""
+
+    @classmethod
+    def setUpClass(cls):
+        def run(cap):
+            ws = PipelineWorkspace(cls)
+            ws.add_problemlist(MAIN_PL, *[pl(f't/L{n}.java', n, 'linux-all') for n in range(1, 7)])
+            _closed(ws, *range(1, 7))
+            return ws, ws.run(params={'MAX_GRINDERS': str(cap)}, default_result='FAILURE')
+        cls.fits = run(100)
+        cls.capped = run(10)
+        cls.too_small = run(3)
+
+    def test_everything_runs_when_under_the_cap(self):
+        self.assertEqual(len(self.fits[1].launched), 24)
+        self.assertNotIn('exceed MAX_GRINDERS', self.fits[1].echo_text)
+
+    def test_cap_is_respected_and_warned_about(self):
+        run = self.capped[1]
+        self.assertLessEqual(len(run.launched), 10)
+        self.assertIn('exceed MAX_GRINDERS (10)', run.echo_text)
+
+    def test_every_selected_test_has_all_four_linux_platforms(self):
+        run = self.capped[1]
+        tests = {t for _, t, _ in run.launched_tests()}
+        self.assertEqual(len(tests), 2)             # 10 // 4 whole tests
+        for test in tests:
+            self.assertEqual(len(run.platforms_for(test)), 4, test)
+
+    def test_unselected_tests_are_listed(self):
+        self.assertIn('Not selected this run', self.capped[1].echo_text)
+
+    def test_cap_smaller_than_one_test_runs_nothing_and_says_why(self):
+        run = self.too_small[1]
+        self.assertEqual(run.launched, [])
+        self.assertIn('can never be selected', run.echo_text)
+
+
+@requires_pipeline_tools
+class TestJdkVersionsFilter(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        for ver in (11, 17, 21):
+            ws.add_problemlist(f'openjdk/excludes/ProblemList_openjdk{ver}.txt',
+                               pl(f't/V{ver}.java', ver, 'linux-x64'))
+        _closed(ws, 11, 17, 21)
+        cls.run_ = ws.run(params={'JDK_VERSIONS': '17, 21'})      # note the space
+
+    def test_only_listed_versions_run(self):
+        self.assertEqual([v for v, _, _ in self.run_.launched_tests()], ['17', '21'])
+
+
+@requires_pipeline_tools
+class TestSkippedUrls(unittest.TestCase):
+    """A URL that issue_status.py gives up on (rate limiting) must not fail the run."""
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        ws.add_problemlist(MAIN_PL,
+                           pl('t/Limited.java', 20, 'linux-x64'),
+                           pl('t/Fine.java', 21, 'linux-x64'))
+        # Retry-After far beyond the per-URL wait cap: skipped at once, no sleeping.
+        ws.fake_http_error('https://api.github.com/repos/adoptium/aqa-tests/issues/20', 429,
+                           {'Retry-After': '3600'})
+        _closed(ws, 21)
+        cls.run_ = ws.run()
+
+    def test_pipeline_still_succeeds(self):
+        self.assertIsNone(self.run_.failure)
+
+    def test_the_rate_limited_test_is_skipped_the_other_still_runs(self):
+        self.assertEqual([t for _, t, _ in self.run_.launched_tests()], ['t/Fine.java'])
+
+    def test_skip_is_reported_in_the_stage_1_log(self):
+        stderr = '\n'.join(s['err'] for s in self.run_.shell)
+        self.assertIn('1 issue tracker URL(s) were skipped', stderr)
+        self.assertIn('issues/20', stderr)
+
+
+@requires_pipeline_tools
+class TestUnreachableIssueFailsStage1(unittest.TestCase):
+    """Any other tracker error is still fatal."""
+
+    def test_unknown_issue_url_fails_the_stage(self):
+        ws = PipelineWorkspace(self)
+        ws.add_problemlist(MAIN_PL, pl('t/Gone.java', 30, 'linux-x64'))   # never faked: 404
+        run = ws.run()
+        self.assertIsNotNone(run.failure)
+        self.assertEqual(run.launched, [])
+
+
+@requires_pipeline_tools
+class TestMaxFixed(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        ws.add_problemlist(MAIN_PL, *[pl(f't/F{n}.java', n, 'linux-x64') for n in range(1, 9)])
+        _closed(ws, *range(1, 9))
+        cls.run_ = ws.run(params={'MAX_FIXED': '2'})
+
+    def test_flag_is_passed_to_issue_status(self):
+        self.assertEqual(self.run_.env['S1_MAX_FIXED_ARG'], '--max-fixed 2')
+
+    def test_stops_after_the_requested_number_of_fixed_issues(self):
+        self.assertEqual(len(self.run_.launched), 2)
+
+
+@requires_pipeline_tools
+class TestFixedJdkFilter(unittest.TestCase):
+    """bugs.openjdk.org 'Unexclude for JDK: 22+' must not retest older JDKs."""
+
+    BUG = 'https://bugs.openjdk.org/browse/JDK-8000042'
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk21.txt', f't/Old.java {cls.BUG} linux-x64')
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk25.txt', f't/New.java {cls.BUG} linux-x64')
+        ws.http['https://bugs.openjdk.java.net/rest/api/latest/issue/JDK-8000042'] = {
+            'key': 'JDK-8000042',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': 'Fixed'},
+                'issuelinks': [],
+                'comment': {'comments': [{
+                    'author': {'name': 'dukebot'},
+                    'body': 'Changeset\nURL: https://git.openjdk.org/jdk/commit/abc123',
+                }]},
+            },
+        }
+        ws.http['https://github.com/openjdk/jdk/branch_commits/abc123'] = 'text:<li><a>x</a>>jdk-22+5<</li>'
+        cls.run_ = ws.run()
+
+    def test_jdk_before_the_fix_is_not_retested(self):
+        self.assertEqual([(v, t) for v, t, _ in self.run_.launched_tests()], [('25', 't/New.java')])
+
+
+@requires_pipeline_tools
+class TestTargetResolutionEndToEnd(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk8.txt', pl('a/Lang.java', 1, 'linux-x64'))
+        ws.add_problemlist(MAIN_PL,
+                           pl('a/Found.java', 2, 'linux-x64'),
+                           pl('a/Missing.java', 3, 'linux-x64'))
+        _closed(ws, 1, 2, 3)
+        cls.run_ = ws.run(existing_contains=['langtools/test/a/Lang.java', 'a/Found.java'])
+
+    def test_target_follows_where_the_file_was_found(self):
+        targets = {j['params']['CUSTOM_TARGET']: j['params']['TARGET'] for j in self.run_.launched}
+        self.assertEqual(targets, {'a/Lang.java': 'langtools_custom', 'a/Found.java': 'jdk_custom'})
+
+    def test_a_test_that_cannot_be_located_is_not_run(self):
+        self.assertNotIn('a/Missing.java', {t for _, t, _ in self.run_.launched_tests()})
+
+    def test_the_skipped_test_is_named_in_the_pr_description(self):
+        self.assertIn('Tests skipped', self.run_.echo_text)
+        self.assertIn('a/Missing.java', self.run_.echo_text)
+
+
+@requires_pipeline_tools
+class TestPublishing(unittest.TestCase):
+    """Stage 4: push, failed push, and nothing to push."""
+
+    @classmethod
+    def setUpClass(cls):
+        def make():
+            ws = PipelineWorkspace(cls)
+            ws.add_problemlist(MAIN_PL, pl('t/Pass.java', 1, 'linux-x64'))
+            _closed(ws, 1)
+            return ws
+        cls.pushed_ws = make()
+        cls.pushed = cls.pushed_ws.run(params={'GITHUB_USER': 'octocat'})
+        cls.failed_ws = make()
+        cls.failed = cls.failed_ws.run(params={'GITHUB_USER': 'octocat'}, push_fails=True)
+
+        none_ws = cls.none_ws = PipelineWorkspace(cls)
+        none_ws.add_problemlist(MAIN_PL, pl('t/Fail.java', 2, 'linux-x64'),
+                                pl('t/Abort.java', 3, 'linux-x64'), pl('t/Err.java', 4, 'linux-x64'))
+        _closed(none_ws, 2, 3, 4)
+        cls.none = none_ws.run(job_results={
+            'jdk21|x86-64_linux|t/Fail.java': 'FAILURE',
+            'jdk21|x86-64_linux|t/Abort.java': 'ABORTED',
+            'jdk21|x86-64_linux|t/Err.java': 'THROW',
+        })
+
+    def test_successful_push_targets_the_auto_unexclude_branch(self):
+        self.assertEqual(len(self.pushed.pushes), 1)
+        self.assertIn('HEAD:refs/heads/"$S4_BRANCH"', self.pushed.pushes[0])
+        self.assertEqual(self.pushed.env['S4_BRANCH'], 'auto-unexclude-42')
+
+    def test_token_is_not_in_the_recorded_command(self):
+        self.assertNotIn('test-token', self.pushed.pushes[0])
+
+    def test_successful_push_links_to_the_pr_page(self):
+        self.assertIn('compare/master...auto-unexclude-42', self.pushed.description)
+        self.assertIsNone(self.pushed.build_result)
+        self.assertEqual(self.pushed.archived, [])
+
+    def test_failed_push_marks_the_build_unstable_and_archives_a_patch(self):
+        self.assertEqual(self.failed.build_result, 'UNSTABLE')
+        self.assertEqual(self.failed.archived, ['unexclude-build-42.patch'])
+        self.assertIn('Push failed', self.failed.description)
+
+    def test_the_line_is_removed_even_if_the_push_fails(self):
+        self.assertNotIn('t/Pass.java', self.failed_ws.read_problemlist(MAIN_PL))
+
+    def test_nothing_passing_means_no_branch_and_no_push(self):
+        self.assertEqual(self.none.pushes, [])
+        self.assertEqual(self.none.archived, [])
+        self.assertEqual(self.none_ws.current_branch(), 'master')
+        self.assertEqual(self.none_ws.git_log_subjects(), ['baseline'])
+
+    def test_failure_abort_and_error_are_not_passes(self):
+        self.assertEqual(self.none.env['PASSING_KEYS'], '')
+        self.assertIn('0 test(s) now passing (of 3 retested)', self.none.description)
+
+    def test_aborted_is_called_out_in_the_summary(self):
+        self.assertIn('1 aborted', self.none.description)
+
+    def test_no_exclusions_are_removed_when_nothing_passes(self):
+        text = self.none_ws.read_problemlist(MAIN_PL)
+        for test in ('t/Fail.java', 't/Abort.java', 't/Err.java'):
+            self.assertIn(test, text)
+
+
+@requires_pipeline_tools
+class TestFixedJdksTokens(unittest.TestCase):
+    """
+    'Fixed. Action: Unexclude for JDK: 17,22+' must retest exactly the JDKs it covers:
+    17 exactly, and 22 or later.  Driven through the real BugsOpenJdkHandler.
+    """
+
+    BUG = 'https://bugs.openjdk.org/browse/JDK-8000100'
+    API = 'https://bugs.openjdk.java.net/rest/api/latest/issue/JDK-8000100'
+    VERSIONS = (8, 11, 17, 21, 22, 25)
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        for ver in cls.VERSIONS:
+            ws.add_problemlist(f'openjdk/excludes/ProblemList_openjdk{ver}.txt',
+                               f't/V{ver}.java {cls.BUG} linux-x64')
+        ws.http[cls.API] = {
+            'key': 'JDK-8000100',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': 'Fixed'},
+                'issuelinks': [],
+                'comment': {'comments': [
+                    {'author': {'name': 'dukebot'}, 'body': 'URL: https://git.openjdk.org/jdk/commit/aaa111'},
+                    {'author': {'name': 'dukebot'}, 'body': 'URL: https://git.openjdk.org/jdk17u/commit/bbb222'},
+                ]},
+            },
+        }
+        ws.http['https://github.com/openjdk/jdk/branch_commits/aaa111'] = 'text:<li>>jdk-22+10<</li>'
+        cls.run_ = ws.run()
+
+    def test_pipeline_completes(self):
+        self.assertIsNone(self.run_.failure)
+
+    def test_exact_token_and_plus_token(self):
+        retested = sorted(int(v) for v, _, _ in self.run_.launched_tests())
+        self.assertEqual(retested, [17, 22, 25])        # not 8, 11, 21
+
+    def test_jdks_the_fix_does_not_cover_are_not_retested(self):
+        retested = {int(v) for v, _, _ in self.run_.launched_tests()}
+        self.assertTrue(retested.isdisjoint({8, 11, 21}))
+
+
+@requires_pipeline_tools
+class TestSummaryAcrossJdks(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        for ver in (25, 11, 17):                           # deliberately not in order
+            ws.add_problemlist(f'openjdk/excludes/ProblemList_openjdk{ver}.txt',
+                               pl(f't/S{ver}.java', ver, 'linux-x64'))
+        _closed(ws, 11, 17, 25)
+        cls.run_ = ws.run(job_results={'jdk25|x86-64_linux|t/S25.java': 'FAILURE'})
+
+    def test_every_jdk_appears_sorted_even_with_no_passes(self):
+        self.assertEqual(self.run_.description.split('<br>')[:3], [
+            'jdk11: 1 test(s) now passing (of 1 retested)',
+            'jdk17: 1 test(s) now passing (of 1 retested)',
+            'jdk25: 0 test(s) now passing (of 1 retested)',
+        ])
+
+    def test_nothing_run_gives_the_fallback_text(self):
+        ws = PipelineWorkspace(self)
+        ws.add_problemlist(MAIN_PL, pl('t/Open.java', 1, 'linux-x64'))
+        ws.fake_github_issue(1, 'open')
+        run = ws.run()
+        self.assertEqual(run.launched, [])
+        self.assertIn('No tests passed on any platform in this run.', run.description)

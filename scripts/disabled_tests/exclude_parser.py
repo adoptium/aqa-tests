@@ -200,7 +200,25 @@ class TestExclusion(TestExclusionSplitLine):
             "CUSTOM_TARGET": self.custom_target,
             "PLATFORM": ','.join(self.platforms),
             "ISSUE_TRACKER": self.issue_url,
+            "EXCLUDE_FILE": normalize_exclude_path(self.origin_file.path),
         }
+
+
+def normalize_exclude_path(path: os.PathLike) -> str:
+    """
+    The ProblemList path as it should appear in the EXCLUDE_FILE field.
+
+    The path is emitted as it was passed to this script, normalised and with
+    forward slashes.  retestClosedIssues runs the parser from the root of an
+    aqa-tests checkout, so it receives repo-relative paths such as
+    'openjdk/excludes/alpine/ProblemList_openjdk11.txt'.  remove_exclusions.py
+    resolves that value against its --workspace to find the file to edit.
+
+    Several ProblemList files can have the same basename (the main, alpine and
+    vendors/* directories each have a ProblemList_openjdk11.txt), so the
+    directory part is what tells them apart.
+    """
+    return os.path.normpath(os.fspath(path)).replace(os.sep, '/')
 
 
 def transform_platform(os_arch_platform: str) -> str:

@@ -1,7 +1,8 @@
 # retestClosedIssues — Integration Guide
 
 This document explains how to deploy the retestClosedIssues pipeline into a running
-Jenkins+aqa-tests environment.  Follow every section in order.
+Jenkins+aqa-tests environment, and how to test it.  Follow sections 1–7 in order.
+For what the scripts do and how they decide what to remove, see `README.md`.
 
 ---
 
@@ -12,74 +13,63 @@ The files are already at their correct locations within this repository:
 | File | Path in aqa-tests |
 |---|---|
 | Jenkins pipeline | `buildenv/jenkins/retestClosedIssues.groovy` |
+| Exclude file parser (emits `EXCLUDE_FILE`) | `scripts/disabled_tests/exclude_parser.py` |
 | Issue status script (stdlib rewrite, no pip) | `scripts/disabled_tests/issue_status.py` |
 | Exclusion removal script | `scripts/disabled_tests/remove_exclusions.py` |
-| Unit tests | `scripts/disabled_tests/tests/test_remove_exclusions.py` |
+| Unit tests | `scripts/disabled_tests/tests/` |
 | CI workflow | `.github/workflows/test-grinder-maker.yml` |
 
 `retestClosedIssues.groovy` lives in `buildenv/jenkins/` alongside all other
 aqa-tests pipeline files (`aqaTestPipeline.groovy`, `perfPipeline.groovy`, etc.).
-`remove_exclusions.py` is called by Stage 4 of the pipeline at the hard-coded path:
+
+The pipeline runs in a fresh clone of upstream `adoptium/aqa-tests` (in
+`$WORKSPACE/aqa-tests`), not in the SCM checkout.  It copies two scripts from the SCM
+checkout into that clone at run time:
+
+- Stage 1 copies `issue_status.py` (the stdlib rewrite replaces the upstream
+  version, which needs `requests`).
+- Stage 4 copies `remove_exclusions.py`, then runs:
 
 ```
-python scripts/disabled_tests/remove_exclusions.py \
+python3 scripts/disabled_tests/remove_exclusions.py \
     --keys-file passing_keys.txt \
     --workspace .
 ```
 
-If the script is ever moved, update that path in `retestClosedIssues.groovy`.
+`exclude_parser.py` and `common/` are used from the upstream clone as they are.
+This means a change to `exclude_parser.py` or `common/` only takes effect in the
+pipeline once it is merged upstream.  If you move a copied script, update the path
+in `retestClosedIssues.groovy`.
 
 ---
 
-## 2. Verify the default branch
-
-The PR created by Stage 4 targets `base: "master"`.  Confirm the default
-branch of `adoptium/aqa-tests` before running:
-
-```bash
-gh repo view adoptium/aqa-tests --json defaultBranchRef -q .defaultBranchRef.name
-```
-
-If the result is `main` (or anything other than `master`), update the `base`
-field in `retestClosedIssues.groovy`:
-
-```groovy
-// Change this:
-base:  'master',
-// To:
-base:  'main',
-```
-
----
-
-## 3. Jenkins credentials
+## 2. Jenkins credentials
 
 Create two Jenkins credentials before registering the job.
 
-### 3a. GitHub token for issue_status.py (`aqa-github-token`)
+### 2a. GitHub token for issue_status.py (`aqa-github-token`)
 
-This token is passed to `issue_status.py --github-token` so it can query the
-GitHub API for issue statuses without hitting anonymous rate limits.
+Passed to `issue_status.py --github-token` so it can query the GitHub API for
+issue statuses without hitting anonymous rate limits.
 
 - **Kind:** Secret text
 - **ID:** `aqa-github-token`  *(or override via the `AQA_GITHUB_TOKEN` parameter)*
-- **Scope:** Minimum required: `public_repo` (read-only access to public repos)
+- **Scope:** `public_repo` (read-only access to public repos) is enough.
 
-### 3b. GitHub token for PR creation and TARGET resolution (`github-token`)
+### 2b. GitHub token for pushing the branch (`github-token`)
 
-This token is used for:
-- HEAD requests to `raw.githubusercontent.com` (TARGET resolution in Stage 2)
-- `git push` to the fork in Stage 4
-- Creating the GitHub PR via the REST API
-- Assigning the reviewer
+Used only by the `git push` in Stage 4.  It is not needed if `GITHUB_USER` is blank.
 
 - **Kind:** Secret text
 - **ID:** `github-token`  *(or override via the `GITHUB_TOKEN` parameter)*
-- **Scope:** `repo` (read+write on the target repository)
+- **Scope:** `repo` (write access to the repository the branch is pushed to)
+
+TARGET resolution (Stage 2) does not use a token.  It probes
+`raw.githubusercontent.com` with unauthenticated `curl --head` requests.
 
 ---
 
-## 4. Jenkins job registration
+## 3. Jenkins job registration
 
 1. In Jenkins, create a new **Pipeline** job (not Multibranch).
 2. Under **Pipeline → Definition**, choose **Pipeline script from SCM**.
@@ -88,50 +78,93 @@ This token is used for:
    ```
    buildenv/jenkins/retestClosedIssues.groovy
    ```
-5. Save.  Do **not** run yet — complete section 5 first.
+5. Save.  Do **not** run yet — complete section 4 first.
+
+The pipeline replaces the earlier `triggerGrinder.groovy`.  If any Jenkins job
+still points at `triggerGrinder.groovy`, re-point it at this script.
 
 ---
 
-## 5. Pipeline parameters
+## 4. Pipeline parameters
 
-Define the following parameters on the Jenkins job
-(Manage Job → Pipeline Syntax → Parameters, or add them directly to
-the job's `parameters {}` block if you prefer a parameterised pipeline):
+Define the following parameters on the Jenkins job:
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `JDK_VERSIONS` | String | *(empty)* | Comma-separated list of JDK major versions to process, e.g. `11,17,21,25`.  Leave empty to process all versions found. |
-| `JDK_IMPL` | String | *(empty)* | Passed to `exclude_parser.py` to include vendor-specific exclude files (e.g. `openj9`).  Leave empty for hotspot-only (the default and only mode that modifies ProblemList files). |
-| `MAX_FIXED` | String | `0` | Passed to `issue_status.py --max-fixed`.  Set to a small integer (e.g. `3`) for a quick smoke-run without processing all issues.  `0` means no limit. |
-| `MAX_GRINDERS` | String | `100` | Hard cap on parallel Grinder jobs in Stage 2. |
-| `GRINDER_JOB` | String | `Grinder` | Jenkins job name for the upstream Grinder job. |
-| `GITHUB_USER` | String | *(empty)* | Git author name for the Stage 4 commit. **If left blank**, the git push and PR creation are skipped; a patch file is archived instead and the console prints manual `git am` instructions. |
-| `GITHUB_TOKEN` | String | `github-token` | Jenkins credential ID for the `github-token` secret (PR creation, git push, TARGET resolution). |
+| `JDK_VERSIONS` | String | *(empty)* | Comma-separated JDK major versions to process, e.g. `11,17,21,25`.  Empty means all versions found. |
+| `JDK_IMPL` | String | *(empty)* | Selects which vendor exclude files Stage 1 scans (e.g. `openj9`).  Only hotspot entries are retested or modified whatever the value. |
+| `MAX_FIXED` | String | `0` | Passed to `issue_status.py --max-fixed`.  Limits how many closed issues are processed; the ones chosen are picked at random.  `0` means no limit.  Use a small number (e.g. `3`) for a smoke-run. |
+| `MAX_GRINDERS` | String | `100` | Cap on Grinder jobs launched in Stage 2.  See "Selection when there are too many jobs" below. |
+| `GRINDER_JOB` | String | `Grinder` | Jenkins job name of the Grinder job. |
+| `GITHUB_USER` | String | *(empty)* | Git author name for the Stage 4 commit.  **If blank**, Stage 4 does not push; it archives a patch file instead and prints manual `git am` steps. |
+| `GITHUB_TOKEN` | String | `github-token` | Jenkins credential ID for the push token. |
 | `AQA_GITHUB_TOKEN` | String | `aqa-github-token` | Jenkins credential ID for the token passed to `issue_status.py`. |
 | `AQA_GITHUB_USER` | String | *(empty)* | GitHub username for `issue_status.py --github-user`.  Can also be set as a Jenkins environment variable. |
 
+### Selection when there are too many jobs
+
+Retesting is randomised, so repeated runs don't keep retrying the same tests.
+
+- With `MAX_FIXED` set, `issue_status.py` picks which closed issues to look at at random.
+- If Stage 2 has more jobs than `MAX_GRINDERS`, it groups jobs by JDK version and
+  test, shuffles the groups, and adds whole groups until the cap is reached.  All of
+  a test's platforms are kept together, because a broad exclusion such as
+  `linux-all` is only removed if every platform it covers passed.
+- A test that needs more platforms than `MAX_GRINDERS` can never be selected.  The
+  log lists these tests; raise `MAX_GRINDERS` to include them.
+- Runs are not reproducible by design.
+
 ---
 
-## 6. Agent label
+## 5. Agent label
 
-The pipeline requests:
+Every `node()` in the pipeline (Stages 1, 2 and 4) requests:
 
 ```groovy
-node('hw.arch.x86&&sw.os.linux&&(ci.role.test||ci.agent.dynamic)')
+node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)')
 ```
 
 The agent must have:
 - **Python 3.9+** (3.11 recommended — matches the CI workflow)
 - **git**
-- **curl**
-- **jq** (used in Stage 1 to flatten the JSON arrays from `exclude_parser.py`)
+- **curl** (TARGET resolution probes)
+- **jq** (Stage 1 flattens the parser's JSON arrays with it)
 
-pip is **not** required. `issue_status.py` in `scripts/disabled_tests/` is a stdlib
-rewrite that Stage 1 copies into the upstream `aqa-tests` clone at runtime,
-replacing the upstream version which depends on `requests`.
+pip is **not** required.  If your agents use a different label expression, update all
+the `node()` calls in `retestClosedIssues.groovy`.
 
-If your agents use a different label expression, update both `node()` calls
-(there is one at the top of Stage 1 and one inside Stage 4).
+---
+
+## 6. Pipeline stages in brief
+
+1. **Parse disabled tests.**  Lists the ProblemList files (main directory,
+   `alpine/`, and the `vendors/<JDK_IMPL>/` directory if it exists), runs
+   `exclude_parser.py`, then `issue_status.py`.  The parser records the file each
+   exclusion came from as `EXCLUDE_FILE`.  Only closed issues for hotspot are kept.
+   Entries are dropped if the issue is not fixed in that JDK version.
+2. **Launch Grinder jobs.**  Expands platform tokens (`linux-all` and so on) into
+   concrete platforms, resolves each test's `TARGET` against the OpenJDK repos
+   (tests it can't find are skipped and listed in the PR description), de-duplicates
+   by JDK, platform, test and exclude file, applies `MAX_GRINDERS`, and runs Grinder.
+   Each job's result is recorded as `PASS`, `FAIL`, `ABORTED` (e.g. timed out) or
+   `ERROR`.
+3. **Summarise results.**  Prints, per JDK version, how many tests passed out of those
+   retested, plus the number aborted.
+4. **Push unexclusion branch.**  Runs `remove_exclusions.py` on the passing results.
+   Each exclude file is judged only on the jobs that came from it.  If anything
+   changed, it commits and pushes branch `auto-unexclude-<build>` to
+   `adoptium/aqa-tests` and prints a compare URL for creating the PR.  It does not
+   call the GitHub REST API, create the PR or assign a reviewer.  If `GITHUB_USER` is
+   blank or the push fails (the build is then `UNSTABLE`), it archives
+   `unexclude-build-<build>.patch` and prints the manual steps instead.
+
+Failure handling to be aware of:
+- A URL whose GitHub requests keep failing is skipped after its retries run out
+  (waiting at most 120s per URL).  Skipped URLs are listed at the end of the Stage 1
+  log and do not fail the build.
+- `ABORTED` and `FAIL` Grinder results are kept separate, and neither unexcludes a test.
+- `linux-all` is considered covered by s390x, ppc64le, x86-64 and aarch64 only; arm and
+  riscv64 are not required.
 
 ---
 
@@ -145,20 +178,58 @@ smoke-run:
 3. Verify Stage 1 logs show a small number of candidates (≤3).
 4. Verify Stage 2 resolves TARGET values — check for `TARGET resolution complete` in the log.
 5. Verify Stage 3 prints the summary block.
-6. If any tests passed, verify Stage 4 creates a PR on the correct repository.
-7. Close the test PR without merging before running for real.
+6. If any tests passed, verify Stage 4 pushes `auto-unexclude-<build>` (or archives a
+   patch if `GITHUB_USER` is blank) and prints a compare URL.
+7. Open the compare URL only if you want a PR.  Delete the test branch afterwards.
 
 ---
 
 ## 8. What the pipeline does NOT do
 
-- It does **not** modify the `main`/`master` branch directly — all changes go
-  through a PR.
-- It does **not** remove exclusions for non-hotspot JDK implementations
-  (openj9, ibm, etc.), regardless of `JDK_IMPL`.
+- It does **not** modify `master` directly — it only pushes a branch.
+- It does **not** create the PR, call the GitHub REST API, or assign a reviewer.
+  A human opens the PR from the printed URL and reviews it.
+- It does **not** retest or modify non-hotspot exclusions (openj9, ibm, etc.),
+  regardless of `JDK_IMPL`.
 - It does **not** remove exclusions for tests whose issue is still open.
 - It does **not** remove exclusions for solaris or z/OS platform tokens.
-- It does **not** re-run any test more than once per build (deduplication by
-  `_recordKey`).
-- It does **not** automatically merge the PR — a human reviewer must approve
-  and merge.
+- It does **not** run a test more than once per build (de-duplication by record key).
+- It does **not** remove an exclusion that only partly passed.  A broad exclusion
+  is only removed if every platform it covers passed; otherwise it is narrowed or left.
+
+---
+
+## 9. Running the tests
+
+CI (`.github/workflows/test-grinder-maker.yml`) runs the following on Linux, from
+`scripts/disabled_tests/`:
+
+```bash
+python3 -m unittest -v \
+    tests.test_remove_exclusions \
+    tests.test_issue_status \
+    tests.test_exclude_parser \
+    tests.test_issue_filter \
+    tests.test_pipeline
+```
+
+`test_remove_exclusions`, `test_issue_status`, `test_exclude_parser` and
+`test_issue_filter` need only Python and make no network calls.
+
+`test_pipeline` runs the **real** `retestClosedIssues.groovy` through
+`tests/pipeline_harness.groovy`, with the Jenkins steps stubbed:
+- Shell steps run for real under bash, in a temporary workspace with a git repo.
+- `curl` probes, GitHub issue lookups and Grinder results are faked.
+- `git push` is recorded (token redacted) and never executed.
+
+It needs a POSIX shell with `groovy`, `bash`, `jq`, `git` and `python3` on `PATH`.  On
+Windows, run it from WSL; without those tools the tests are skipped, not failed.
+The suite takes about a minute.
+
+```bash
+cd scripts/disabled_tests
+python3 -m unittest tests.test_pipeline
+```
+
+Other test files in `tests/` (`test_exclude_openjdk.py`, `test_playlist_parser.py`)
+are not part of this workflow; some of them already fail independently of this work.

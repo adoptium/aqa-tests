@@ -648,31 +648,28 @@ def main() -> None:
         except ValueError as exc:
             print(f'WARNING: skipping malformed key {raw!r}: {exc}', file=sys.stderr)
 
-    # --- Group by (jdk_label, full_test_path) to build per-test passing sets --
-    # Key: (jdk_label, full_test_path)
+    # --- Group by (jdk_label, full_test_path, exclude_file) -------------------
+    # The exclude file is part of the key because several ProblemList files can
+    # exclude the same test for the same JDK (main, alpine/, vendors/*).  Each
+    # file's line is judged only on the results of the jobs that came from it.
     # Value: set of ProblemList-format platforms that passed
-    PassingKey = Tuple[str, str]
+    PassingKey = Tuple[str, str, str]
     passing_sets: Dict[PassingKey, Set[str]] = {}
-    # Also track which exclude_file each (jdk, test) combination came from
-    exclude_files: Dict[PassingKey, str] = {}
 
     for key in parsed_keys:
-        pk: PassingKey = (key.jdk_label, key.full_test_path)
+        pk: PassingKey = (key.jdk_label, key.full_test_path, key.exclude_file)
         pl_platform = grinder_to_pl(key.platform)
         if pl_platform is None:
             # Platform has no ProblemList representation (solaris, z/OS) — skip
             continue
         passing_sets.setdefault(pk, set()).add(pl_platform)
-        # Last seen exclude_file wins (they should all be the same for a given test)
-        exclude_files[pk] = key.exclude_file
 
-    # --- Process each unique (jdk, test) combination -------------------------
+    # --- Process each unique (jdk, test, exclude file) combination ------------
     total_removed        = 0
     total_files_modified = 0
 
-    for (jdk_label, test_path), pl_platforms in sorted(passing_sets.items()):
-        jdk_ver     = jdk_version_int(jdk_label)
-        excl_file   = exclude_files[(jdk_label, test_path)]
+    for (jdk_label, test_path, excl_file), pl_platforms in sorted(passing_sets.items()):
+        jdk_ver = jdk_version_int(jdk_label)
 
         print(f'\nProcessing: {jdk_label} | {test_path}')
         print(f'  Passing platforms: {", ".join(sorted(pl_platforms))}')

@@ -5,15 +5,13 @@ on:
     branches:
       - master
     paths:
-      - 'scripts/disabled_tests/remove_exclusions.py'
+      - 'scripts/disabled_tests/**'
       - 'buildenv/jenkins/retestClosedIssues.groovy'
-      - 'scripts/disabled_tests/tests/test_remove_exclusions.py'
       - '.github/workflows/test-grinder-maker.yml'
   pull_request:
     paths:
-      - 'scripts/disabled_tests/remove_exclusions.py'
+      - 'scripts/disabled_tests/**'
       - 'buildenv/jenkins/retestClosedIssues.groovy'
-      - 'scripts/disabled_tests/tests/test_remove_exclusions.py'
       - '.github/workflows/test-grinder-maker.yml'
 
 jobs:
@@ -30,5 +28,19 @@ jobs:
         with:
           python-version: '3.11'
 
+      # test_pipeline.py runs the real retestClosedIssues.groovy under a
+      # stubbed Jenkins, so it needs groovy (plus bash, jq, git, python3).
+      - name: Install pipeline test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y groovy jq git
+
       - name: Run tests
-        run: python scripts/disabled_tests/tests/test_remove_exclusions.py
+        working-directory: scripts/disabled_tests
+        run: |
+          python -m unittest -v \
+            tests.test_remove_exclusions \
+            tests.test_issue_status \
+            tests.test_exclude_parser \
+            tests.test_issue_filter \
+            tests.test_pipeline
