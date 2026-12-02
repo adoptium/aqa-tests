@@ -207,8 +207,8 @@ elif [ $SPEC = "win_aarch64" ]; then
 	wget -q https://ci.adoptium.net/job/Build_Arctic_aarch64_windows/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
 else
     #wget -q https://ci.adoptium.net/job/Build_Arctic/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
-    echo "Getting https://ci.adoptium.net/job/UploadFile/145/artifact/upload/arctic-0.8.1.jar"
-    wget https://ci.adoptium.net/job/UploadFile/145/artifact/upload/arctic-0.8.1.jar
+    echo "Getting linux/win/mac new edge tolerant arctic.jar from https://ci.adoptium.net/job/UploadFile"
+    wget https://ci.adoptium.net/job/UploadFile/146/artifact/upload/arctic-0.8.1.jar
 fi
 
 mv arctic-0.8.1.jar ${LIB_DIR}/arctic.jar
