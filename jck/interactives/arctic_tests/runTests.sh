@@ -204,7 +204,9 @@ if [ $SPEC = "linux_ppc-64_le" ]; then
 elif [ $SPEC = "linux_390-64" ]; then
     wget -q https://ci.adoptium.net/job/Build_Arctic_s390x_linux/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
 elif [ $SPEC = "win_aarch64" ]; then
-	wget -q https://ci.adoptium.net/job/Build_Arctic_aarch64_windows/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
+    #wget -q https://ci.adoptium.net/job/Build_Arctic_aarch64_windows/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
+    echo "Getting win_arm64 new edge tolerant arctic.jar from https://ci.adoptium.net/job/UploadFile"
+    wget https://ci.adoptium.net/job/UploadFile/147/artifact/upload/arctic-0.8.1.jar
 else
     #wget -q https://ci.adoptium.net/job/Build_Arctic/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
     echo "Getting linux/win/mac new edge tolerant arctic.jar from https://ci.adoptium.net/job/UploadFile"
