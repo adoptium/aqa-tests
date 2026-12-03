@@ -695,6 +695,13 @@ def handleTestException(Exception e) {
         env.testStatus = 'NOT_RUN'
     }
     env.jobStatus = currentBuild.result
+    // When jenkinsfile is not loaded yet (abort/timeout while queued, during git clone, etc.), the
+    // annotateInfraFailure() call below is skipped, so resolve the NOT_RUN / NOT_FINISHED placeholder here
+    // the same way annotateInfraFailure() Case B does. A finished job never leaves a placeholder, and this
+    // keeps the leaf job consistent with the parent (aqaTestPipeline), which also maps it to ABORTED/FAILURE.
+    if (jenkinsfile == null && (env.testStatus == 'NOT_RUN' || env.testStatus == 'NOT_FINISHED')) {
+        env.testStatus = (env.jobStatus == 'ABORTED') ? 'ABORTED' : 'FAILURE'
+    }
     // Write TEST EXECUTE STATUS to the build description when post() was never reached
     // (e.g. git clone timeout, early abort before testExecution(), abort while queued).
     // Do NOT pass jobStatus here — the inline warning is always added by
