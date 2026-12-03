@@ -2,14 +2,12 @@
 
 # Arg S1 : Unix current env.User
 
-# If Windows uses PowerShell
-if [ "$OS" = "Windows_NT" ]; then
-  echo "Windows machine, using powershell queries..."
-
+printWindowsDisplayDebug() {
   echo "Printing Windows display and session diagnostic info..."
   powershell -NoProfile -Command '
+    $ErrorActionPreference = "Continue"
     try {
-      Add-Type -AssemblyName System.Windows.Forms
+      Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
       $screen = [System.Windows.Forms.Screen]::PrimaryScreen
       if ($screen) {
         Write-Host "Screen resolution: $($screen.Bounds.Width) x $($screen.Bounds.Height)"
@@ -44,7 +42,14 @@ if [ "$OS" = "Windows_NT" ]; then
       Write-Host "Active Sessions (qwinsta):"
       qwinsta
     } catch {}
-  '
+  ' 2>&1 || true
+}
+
+# If Windows uses PowerShell
+if [ "$OS" = "Windows_NT" ]; then
+  echo "Windows machine, using powershell queries..."
+
+  printWindowsDisplayDebug
 
   # Match anything that is most likely a test job or process related
   match_str="(CommandLine like '%java%jck%' or \
