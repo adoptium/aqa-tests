@@ -14,7 +14,7 @@
 
 set +e
 
-active_versions=("24" "21" "17" "11" "default")
+active_versions=("27" "25" "21" "17" "11" "default")
 SLEEP_TIME=5
 export LC_ALL=POSIX
 
@@ -137,23 +137,6 @@ EOF
 
 setupWindowsEnv() {
     echo "Setup Windows Environment"
-
-    # If session is interactive and not already on the physical console, redirect to console to prevent black screen and switch to local display adapter
-    powershell -NoProfile -Command '
-        $sessId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-        $sessName = $env:SESSIONNAME
-        Write-Host "Current Windows Session: $sessName (ID: $sessId)"
-        if ($sessId -gt 0 -and $sessName -ne "Console") {
-            Write-Host "Redirecting session $sessId ($sessName) to physical console to enable active GUI rendering..."
-            try {
-                $tsconOut = & "$env:SystemRoot\System32\tscon.exe" $sessId /dest:console 2>&1
-                Write-Host "tscon output: $tsconOut"
-            } catch {
-                Write-Host "Warning: Failed to execute tscon: $($_.Exception.Message)"
-            }
-        }
-    '
-    sleep 2
 
     # Point to specific system installed openjdk-21
     ARCTIC_JDK=$(cygpath -u "c:/openjdk/jdk-21/bin/java")
@@ -487,6 +470,7 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
                 if ps -p $test_pid; then
                   echo "ERROR: Testcase process $test_pid is still running... terminating!"
                   kill -9 $test_pid
+                  sleep $SLEEP_TIME
                 fi
                 wait $test_pid
                 test_exit_status=$?
@@ -522,6 +506,7 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
 
                 # Clean processes before exit...
                 kill $test_pid 2>/dev/null
+                sleep $SLEEP_TIME
 
                 if [[ $success != true ]]; then
                     FAILED_TESTS+=("${ARCTIC_GROUP}/${ARCTIC_TESTCASE}")
