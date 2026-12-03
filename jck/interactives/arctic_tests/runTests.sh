@@ -148,11 +148,6 @@ setupWindowsEnv() {
             try {
                 $tsconOut = & "$env:SystemRoot\System32\tscon.exe" $sessId /dest:console 2>&1
                 Write-Host "tscon output: $tsconOut"
-                if ($LASTEXITCODE -ne 0) {
-                    Write-Host "Trying elevated tscon..."
-                    $p = Start-Process -FilePath "$env:SystemRoot\System32\tscon.exe" -ArgumentList "$sessId /dest:console" -Verb RunAs -Wait -PassThru -WindowStyle Hidden
-                    Write-Host "Elevated tscon exit code: $($p.ExitCode)"
-                }
             } catch {
                 Write-Host "Warning: Failed to execute tscon: $($_.Exception.Message)"
             }
