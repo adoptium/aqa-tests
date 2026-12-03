@@ -200,20 +200,15 @@ fi
 JCK_MATERIAL="$JENKINS_HOME_DIR/jck_root/JCK${VERSION}-unzipped/JCK-runtime-${JCK_VERSION_NUMBER}"
 
 if [ $SPEC = "linux_ppc-64_le" ]; then
-    wget -q https://ci.adoptium.net/job/Build_Arctic_ppc64le_linux/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
+    wget http://ci.adoptium.net/userContent/arctic-0.8.1-ppc64le.jar
+    mv arctic-0.8.1-ppc64le.jar ${LIB_DIR}/arctic.jar
 elif [ $SPEC = "linux_390-64" ]; then
-    wget -q https://ci.adoptium.net/job/Build_Arctic_s390x_linux/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
-elif [ $SPEC = "win_aarch64" ]; then
-    #wget -q https://ci.adoptium.net/job/Build_Arctic_aarch64_windows/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
-    echo "Getting win_arm64 new edge tolerant arctic.jar from https://ci.adoptium.net/job/UploadFile"
-    wget https://ci.adoptium.net/job/UploadFile/147/artifact/upload/arctic-0.8.1.jar
+    wget http://ci.adoptium.net/userContent/arctic-0.8.1-s390x.jar
+    mv arctic-0.8.1-s390x.jar ${LIB_DIR}/arctic.jar
 else
-    #wget -q https://ci.adoptium.net/job/Build_Arctic/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
-    echo "Getting linux/win/mac new edge tolerant arctic.jar from https://ci.adoptium.net/job/UploadFile"
-    wget https://ci.adoptium.net/job/UploadFile/146/artifact/upload/arctic-0.8.1.jar
+    wget http://ci.adoptium.net/userContent/arctic-0.8.1.jar
+    mv arctic-0.8.1.jar ${LIB_DIR}/arctic.jar
 fi
-
-mv arctic-0.8.1.jar ${LIB_DIR}/arctic.jar
 
 cp $JENKINS_HOME_DIR/jck_run/arctic/$OSNAME/player.properties .
 
@@ -259,6 +254,14 @@ if [ $OSNAME = "mac" ]; then
   sed -i '' -E "$EDGE_CHECK_SED" player.properties
 else
   sed -i -E "$EDGE_CHECK_SED" player.properties
+fi
+
+# Update "arctic.player.fast.mode" to true
+FAST_MODE_SED='s/^arctic\.player\.fast\.mode.*$/arctic.player.fast.mode = true/'
+if [ $OSNAME = "mac" ]; then
+  sed -i '' -E "$FAST_MODE_SED" player.properties
+else
+  sed -i -E "$FAST_MODE_SED" player.properties
 fi
 
 echo "Player properties line is $PPROP_LINE"
