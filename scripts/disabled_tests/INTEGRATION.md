@@ -101,8 +101,11 @@ repository (contents: write for the push token) to limit the damage if one leaks
    ```
 5. Save.  Do **not** run yet — complete section 4 first.
 
-The pipeline replaces the earlier `triggerGrinder.groovy`.  If any Jenkins job
-still points at `triggerGrinder.groovy`, re-point it at this script.
+This pipeline supersedes the earlier `buildenv/jenkins/triggerGrinder.groovy`, which is
+kept for now.  That script calls `disabledTestParser/` scripts, which are not in the
+repository, so it cannot run as it stands.  Use `retestClosedIssues.groovy` for new
+jobs; any job still pointing at `triggerGrinder.groovy` should be re-pointed at this
+script.
 
 ---
 
