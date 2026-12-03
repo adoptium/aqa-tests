@@ -205,16 +205,43 @@ def resolveTarget(String testPath, String jdkVersion) {
     return hit ? [target: hit.target, url: hit.url] : [target: null, url: null]
 }
 
+// Returns the list in a pseudo-random order that depends only on seed (a different
+// seed gives a different order).  A Fisher-Yates shuffle driven by the Park-Miller
+// "minimal standard" generator (state * 48271 mod 2^31-1).  It is written out by
+// hand, instead of calling Collections.shuffle or java.util.Random, because it then
+// uses only arithmetic and list indexing, which the Jenkins script sandbox allows
+// without approval; the library calls may need an administrator to whitelist them.
+// Every intermediate value stays far below the range of a long.
+def shuffleWithSeed(List items, long seed) {
+    long modulus = 2147483647L
+    // Scramble the seed (build numbers are consecutive) into 1 .. modulus-1.
+    long state = (seed * 2654435761L) % (modulus - 1) + 1
+    for (int warmup = 0; warmup < 10; warmup++) {
+        state = (state * 48271L) % modulus
+    }
+    List result = items.collect { it }
+    for (int i = result.size() - 1; i > 0; i--) {
+        state = (state * 48271L) % modulus
+        int j = (int) (state % (i + 1))
+        def swap = result[i]
+        result[i] = result[j]
+        result[j] = swap
+    }
+    return result
+}
+
 // Randomly choose which jobs to run when there are more than maxJobs, without
 // splitting a test's platforms.  Jobs are grouped by (JDK version, test), which is
 // how remove_exclusions.py builds a test's passing-platform set.  A broad exclusion
 // such as linux-all is only removed if every platform it covers passed, so running
 // only some of a group's platforms can never lead to an unexclusion.  Groups are
 // shuffled and added whole; a group that does not fit in the remaining capacity is
-// skipped (later, smaller groups may still fill the gap).
+// skipped (later, smaller groups may still fill the gap).  The order depends on seed,
+// which the caller sets from the build number: each build picks differently, so
+// repeated runs do not keep choosing the same tests.
 // Returns [selected: jobs, skipped: group keys that did not fit,
 //          oversized: group keys larger than maxJobs, which can never be selected].
-def selectJobGroups(List jobs, int maxJobs) {
+def selectJobGroups(List jobs, int maxJobs, long seed) {
     Map groups = [:]
     jobs.each { job ->
         String groupKey = "jdk${job['JDK_VERSION']}|${job['CUSTOM_TARGET'] ?: job['TARGET']}"
@@ -224,8 +251,7 @@ def selectJobGroups(List jobs, int maxJobs) {
         groups[groupKey] << job
     }
 
-    List groupKeys = groups.keySet().toList()
-    Collections.shuffle(groupKeys)
+    List groupKeys = shuffleWithSeed(groups.keySet().toList(), seed)
 
     List selected  = []
     List skipped   = []
@@ -345,7 +371,7 @@ stage('Launch Grinder jobs') {
             // Pick a random subset so repeated runs do not keep retesting the
             // same tests (which may all still fail) while others are never tried.
             // Each test keeps all of its platforms together; see selectJobGroups.
-            def selection = selectJobGroups(deduped, MAX_GRINDERS)
+            def selection = selectJobGroups(deduped, MAX_GRINDERS, (env.BUILD_NUMBER ?: '0').toInteger())
             echo "WARNING: ${deduped.size()} jobs exceed MAX_GRINDERS (${MAX_GRINDERS}). " +
                  "Randomly selected ${selection.selected.size()} job(s), keeping each test's platforms together."
             if (selection.oversized) {

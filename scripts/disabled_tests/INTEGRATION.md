@@ -136,12 +136,14 @@ Retesting is randomised, so repeated runs don't keep retrying the same tests.
 
 - With `MAX_FIXED` set, `issue_status.py` picks which closed issues to look at at random.
 - If Stage 2 has more jobs than `MAX_GRINDERS`, it groups jobs by JDK version and
-  test, shuffles the groups, and adds whole groups until the cap is reached.  All of
-  a test's platforms are kept together, because a broad exclusion such as
+  test, shuffles the groups (seeded with the build number), and adds whole groups
+  until the cap is reached.  All of a test's platforms are kept together, because a broad exclusion such as
   `linux-all` is only removed if every platform it covers passed.
 - A test that needs more platforms than `MAX_GRINDERS` can never be selected.  The
   log lists these tests; raise `MAX_GRINDERS` to include them.
-- Runs are not reproducible by design.
+- Each build chooses differently.  The shuffle is written out in the pipeline script
+  rather than calling `Collections.shuffle` or `Random`, so it works under the Jenkins
+  script sandbox without an administrator approving anything.
 
 ---
 

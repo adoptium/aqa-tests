@@ -24,6 +24,7 @@ Run with:
     python3 -m unittest discover -s scripts/disabled_tests/tests -p 'test_pipeline*.py'
 """
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -32,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pipeline_support import (  # noqa: E402
+    PIPELINE_SCRIPT,
     PipelineWorkspace,
     call_pipeline_functions,
     gh_issue_web_url,
@@ -180,18 +182,20 @@ class TestSelectJobGroups(unittest.TestCase):
 
         calls, cls.names = [], []
 
-        def add(name, jobs, cap):
+        def add(name, jobs, cap, seed=1):
             cls.names.append(name)
-            calls.append({'method': 'selectJobGroups', 'args': [jobs, cap]})
+            calls.append({'method': 'selectJobGroups', 'args': [jobs, cap, seed]})
 
-        for i in range(8):                       # random: repeat to catch a split group
-            add(f'mixed{i}', mixed, 18)
+        for i in range(8):                       # vary the seed to catch a split group
+            add(f'mixed{i}', mixed, 18, i)
         add('oversized', one_group, 3)
         add('fits', three, 100)
         add('skips_one', three, 8)
         add('two_jdks', two_jdks, 1)
-        for i in range(40):                      # random: every group should come up
-            add(f'single{i}', singles, 2)
+        for i in range(40):                      # vary the seed: every group should come up
+            add(f'single{i}', singles, 2, i)
+        add('same_seed_a', singles, 2, 7)
+        add('same_seed_b', singles, 2, 7)
         cls.r = {n: r['value'] for n, r in zip(cls.names, call_pipeline_functions(cls, calls))}
 
     def test_groups_are_never_split(self):
@@ -228,6 +232,69 @@ class TestSelectJobGroups(unittest.TestCase):
         for i in range(40):
             seen.update(j['CUSTOM_TARGET'] for j in self.r[f'single{i}']['selected'])
         self.assertEqual(len(seen), 6)
+
+    def test_the_same_seed_gives_the_same_selection(self):
+        self.assertEqual(self.r['same_seed_a']['selected'], self.r['same_seed_b']['selected'])
+
+    def test_different_seeds_give_different_selections(self):
+        picks = {tuple(j['CUSTOM_TARGET'] for j in self.r[f'single{i}']['selected'])
+                 for i in range(40)}
+        self.assertGreater(len(picks), 5)
+
+
+@requires_pipeline_tools
+class TestShuffleWithSeed(unittest.TestCase):
+    """shuffleWithSeed() is hand-written, so check that it really shuffles."""
+
+    ITEMS = list(range(10))
+
+    @classmethod
+    def setUpClass(cls):
+        calls = [{'method': 'shuffleWithSeed', 'args': [cls.ITEMS, s]} for s in range(1, 301)]
+        calls += [{'method': 'shuffleWithSeed', 'args': [[], 5]},
+                  {'method': 'shuffleWithSeed', 'args': [['only'], 5]},
+                  {'method': 'shuffleWithSeed', 'args': [cls.ITEMS, 0]},
+                  {'method': 'shuffleWithSeed', 'args': [cls.ITEMS, 2147483646]},
+                  {'method': 'shuffleWithSeed', 'args': [cls.ITEMS, 1]}]
+        out = [r['value'] for r in call_pipeline_functions(cls, calls)]
+        cls.shuffles = out[:300]
+        cls.empty, cls.single, cls.zero, cls.big, cls.again = out[300:]
+
+    def test_every_result_is_a_permutation(self):
+        for s in self.shuffles:
+            self.assertEqual(sorted(s), self.ITEMS)
+
+    def test_the_same_seed_gives_the_same_order(self):
+        self.assertEqual(self.shuffles[0], self.again)
+
+    def test_different_seeds_give_different_orders(self):
+        self.assertGreater(len({tuple(s) for s in self.shuffles}), 250)
+
+    def test_consecutive_seeds_are_not_correlated(self):
+        firsts = [s[0] for s in self.shuffles]
+        for item in self.ITEMS:                      # each item should lead about 30 times in 300
+            self.assertGreater(firsts.count(item), 10, item)
+            self.assertLess(firsts.count(item), 60, item)
+
+    def test_edge_cases(self):
+        self.assertEqual(self.empty, [])
+        self.assertEqual(self.single, ['only'])
+        self.assertEqual(sorted(self.zero), self.ITEMS)
+        self.assertEqual(sorted(self.big), self.ITEMS)
+
+
+class TestPipelineAvoidsSandboxedLibraryCalls(unittest.TestCase):
+    """
+    The Jenkins script sandbox blocks some library calls until an administrator
+    approves them.  The random selection must therefore not use them.
+    """
+
+    def test_no_shuffle_or_random_library_calls(self):
+        text = PIPELINE_SCRIPT.read_text(encoding='utf-8')
+        code = '\n'.join(re.sub(r'//.*', '', line) for line in text.splitlines())
+        for forbidden in (r'Collections\.', r'\bRandom\b', r'\.shuffle\(', r'Math\.random',
+                          r'SecureRandom'):
+            self.assertIsNone(re.search(forbidden, code), forbidden)
 
 
 # ===========================================================================
