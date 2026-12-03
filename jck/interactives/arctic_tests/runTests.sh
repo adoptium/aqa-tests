@@ -146,7 +146,13 @@ setupWindowsEnv() {
         if ($sessId -gt 0 -and $sessName -ne "Console") {
             Write-Host "Redirecting session $sessId ($sessName) to physical console to enable active GUI rendering..."
             try {
-                & "$env:SystemRoot\System32\tscon.exe" $sessId /dest:console
+                $tsconOut = & "$env:SystemRoot\System32\tscon.exe" $sessId /dest:console 2>&1
+                Write-Host "tscon output: $tsconOut"
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "Trying elevated tscon..."
+                    $p = Start-Process -FilePath "$env:SystemRoot\System32\tscon.exe" -ArgumentList "$sessId /dest:console" -Verb RunAs -Wait -PassThru -WindowStyle Hidden
+                    Write-Host "Elevated tscon exit code: $($p.ExitCode)"
+                }
             } catch {
                 Write-Host "Warning: Failed to execute tscon: $($_.Exception.Message)"
             }
