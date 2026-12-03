@@ -109,25 +109,6 @@ def _basic_auth_header(user: str, token: str) -> str:
     return f"Basic {encoded}"
 
 
-def _http_get(url: str, headers: dict = None, timeout: int = _REQUEST_TIMEOUT) -> urllib.request.Request:
-    """Build a GET Request with the given headers."""
-    req = urllib.request.Request(url, headers=headers or {}, method='GET')
-    return req
-
-
-def _fetch(url: str,
-           headers: dict = None,
-           timeout: int = _REQUEST_TIMEOUT) -> Tuple[int, bytes]:
-    """
-    Perform a single GET and return (status_code, body_bytes).
-    Raises urllib.error.HTTPError on non-2xx/3xx responses that urllib
-    did not auto-redirect away from.
-    """
-    req = urllib.request.Request(url, headers=headers or {}, method='GET')
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.status, resp.read()
-
-
 def _retry_delay(attempt: int, resp_headers=None) -> float:
     """
     Seconds to wait before retry number *attempt* (1-based).
@@ -158,7 +139,7 @@ def _fetch_with_retry(url: str,
     GET *url* with automatic retries on transient failures.
 
     Retries up to _RETRY_TOTAL times when:
-      - The response status is in _RETRY_STATUS_LIST, OR
+      - urllib raises an HTTPError whose code is in _RETRY_STATUS_LIST, OR
       - An OSError / urllib.error.URLError is raised (network glitch).
 
     The wait between attempts comes from _retry_delay().  If the next wait
@@ -185,12 +166,7 @@ def _fetch_with_retry(url: str,
         try:
             req = urllib.request.Request(url, headers=headers or {}, method='GET')
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                status = resp.status
-                body   = resp.read()
-            if status in _RETRY_STATUS_LIST:
-                last_exc = urllib.error.HTTPError(url, status, f"HTTP {status}", {}, None)
-                continue
-            return status, body
+                return resp.status, resp.read()
         except urllib.error.HTTPError as e:
             last_exc = e
             if e.code in _RETRY_STATUS_LIST:
