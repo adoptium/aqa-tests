@@ -1842,8 +1842,16 @@ def triggerRerunJob (String originalJobStatus, String originalTestStatus, Map re
 					echo "Triggering rerun jobs in parallel ..."
 					def childJobs = parallel rerunTestJobs
 					def rerunResults = archiveChildJobTap(childJobs, originalTestStatus, originalJobStatus, originalInfraJobStatus)
+					def reportInfra = true
 					if (env.JDK_IMPL == "openj9" || env.JDK_IMPL == "ibm") {
-						currentBuild.result = originalJobStatus
+						// A rerun cannot improve the original job status, but it can degrade it: a rerun that fails or aborts
+						// (e.g. an infrastructure issue) is kept as the job status so it can be investigated. The test status
+						// is already capped at the original outcome (UNSTABLE) by archiveChildJobTap().
+						currentBuild.result = isWorseThan(rerunResults.jobStatus, originalJobStatus) ? rerunResults.jobStatus : originalJobStatus
+						// The job stays at the original status (e.g. UNSTABLE) even when the rerun passes and the test status
+						// becomes SUCCESS. That is not an infrastructure issue, so only warn if the rerun degraded the job
+						// or the original children already had infrastructure degradation.
+						reportInfra = isWorseThan(currentBuild.result, originalJobStatus) || originalInfraJobStatus != 'SUCCESS'
 					} else {
 						// An aborted original stays aborted, but test and job status are decided separately: a child can
 						// have passing tests and an aborted job (e.g. aborted during cleanup). Only an ABORTED test status
@@ -1853,7 +1861,7 @@ def triggerRerunJob (String originalJobStatus, String originalTestStatus, Map re
 					}
 					// Rewrite the header from the final env.testStatus / job status so the page and the exported variable
 					// agree, and annotate if infra degraded the job past its test outcome.
-					annotateInfraFailure(env.testStatus, currentBuild.result)
+					annotateInfraFailure(env.testStatus, currentBuild.result, reportInfra)
 				}
 			}
 		} else {
@@ -2071,7 +2079,7 @@ def isWorseThan(String resultA, String resultB) {
 // Case C — testStatus is FAILURE or ABORTED (tests produced a real result):
 //   - env.testStatus and the test badge are preserved, even if the job result is different (e.g. a
 //     zero-test FAILURE followed by an interrupted cleanup); only a parent's job badge shows the job result.
-def annotateInfraFailure(String testStatus, String jobStatus) {
+def annotateInfraFailure(String testStatus, String jobStatus, boolean reportInfra = true) {
 	def testsRanMeaningfully = (testStatus == 'SUCCESS' || testStatus == 'UNSTABLE')
 	def severityOrder = [ 'SUCCESS', 'UNSTABLE', 'FAILURE', 'ABORTED' ]
 	def testIdx = severityOrder.indexOf(testStatus)
@@ -2080,7 +2088,7 @@ def annotateInfraFailure(String testStatus, String jobStatus) {
 	// the header already has one; leaf jobs show test status only, so don't add one here.
 	def badgeJobStatus = currentBuild.description?.contains('JENKINS JOB STATUS:') ? jobStatus : null
 
-	if (testsRanMeaningfully && jobIdx > testIdx) {
+	if (testsRanMeaningfully && reportInfra && jobIdx > testIdx) {
 		// Case A: tests ran, infra degraded the job — show summary badge and inline warning.
 		def summary = createBadgeSummary("symbol-warning-outline plugin-ionicons-api")
 		appendSummaryText(summary, "TEST EXECUTE STATUS: ${getTestStatusLabel(testStatus)} (job status degraded to <b>${jobStatus}</b> due to infrastructure issue)")
