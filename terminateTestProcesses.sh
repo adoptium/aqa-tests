@@ -6,6 +6,46 @@
 if [ "$OS" = "Windows_NT" ]; then
   echo "Windows machine, using powershell queries..."
 
+  echo "Printing Windows display and session diagnostic info..."
+  powershell -NoProfile -Command '
+    try {
+      Add-Type -AssemblyName System.Windows.Forms
+      $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+      if ($screen) {
+        Write-Host "Screen resolution: $($screen.Bounds.Width) x $($screen.Bounds.Height)"
+      } else {
+        Write-Host "Screen resolution: No primary screen found"
+      }
+
+      Write-Host "All Screens:"
+      [System.Windows.Forms.Screen]::AllScreens | ForEach-Object {
+        Write-Host "  Device: $($_.DeviceName) | Primary: $($_.Primary) | Bounds: $($_.Bounds.Width)x$($_.Bounds.Height) | WorkingArea: $($_.WorkingArea.Width)x$($_.WorkingArea.Height)"
+      }
+    } catch {
+      Write-Host "Error retrieving screen info: $($_.Exception.Message)"
+    }
+
+    try {
+      Write-Host "Environment & Session Info:"
+      Write-Host "  UserInteractive: $([System.Environment]::UserInteractive)"
+      Write-Host "  Process SessionId: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId)"
+      Write-Host "  Session Name: $($env:SESSIONNAME)"
+      Write-Host "  User: $($env:USERDOMAIN)\$($env:USERNAME)"
+    } catch {
+      Write-Host "Error retrieving session info: $($_.Exception.Message)"
+    }
+
+    try {
+      Write-Host "Display Adapters:"
+      Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object Name, Status, CurrentHorizontalResolution, CurrentVerticalResolution | Format-Table -AutoSize | Out-String | Write-Host
+    } catch {}
+
+    try {
+      Write-Host "Active Sessions (qwinsta):"
+      qwinsta
+    } catch {}
+  '
+
   # Match anything that is most likely a test job or process related
   match_str="(CommandLine like '%java%jck%' or \
              CommandLine like '%jdkbinary%java%' or \
