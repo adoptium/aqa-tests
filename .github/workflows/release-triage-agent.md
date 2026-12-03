@@ -20,13 +20,77 @@ network:
   allowed:
     - defaults
     - github
-    - ci.adoptium.net
     - trss.adoptium.net
 tools:
   github:
     mode: gh-proxy
     toolsets: [issues, repos]
   bash: ["curl", "jq", "grep", "sed", "head", "tail", "cut", "sort", "uniq", "wc"]
+mcp-scripts:
+  jenkins-get:
+    description: >-
+      Authenticated, read-only GET of a ci.adoptium.net Jenkins URL (anonymous access is disabled, so curl cannot read Jenkins).
+      Only `<job-url>/api/json[?tree=...]` and `<job-url>/consoleText` are allowed. Returns JSON {status, ok, body, truncated} or {error}.
+    inputs:
+      url:
+        type: string
+        required: true
+        description: "https://ci.adoptium.net/... URL ending in /api/json (optionally with ?tree=...) or /consoleText"
+      tail_chars:
+        type: number
+        default: 200000
+        description: "Return at most this many characters from the END of the response (default 200000, maximum 1000000)"
+    timeout: 120
+    env:
+      JENKINS_USER: ${{ secrets.JENKINS_USER }}
+      JENKINS_API_TOKEN: ${{ secrets.JENKINS_API_TOKEN }}
+    script: |
+      const user = process.env.JENKINS_USER;
+      const token = process.env.JENKINS_API_TOKEN;
+      if (!user || !token) {
+        return { error: "Jenkins credentials are not configured (secrets JENKINS_USER / JENKINS_API_TOKEN); Jenkins data is unavailable." };
+      }
+      let u;
+      try { u = new URL(url); } catch (e) { return { error: "Invalid URL" }; }
+      if (u.protocol !== "https:" || u.hostname !== "ci.adoptium.net" || u.port !== "" || u.username || u.password || u.hash) {
+        return { error: "Only plain https://ci.adoptium.net/ URLs are allowed" };
+      }
+      if (u.pathname.includes("..") || u.pathname.includes("//") || /%2e|%2f|%5c/i.test(u.pathname)) {
+        return { error: "Path is not allowed" };
+      }
+      const isApi = u.pathname.endsWith("/api/json");
+      const isConsole = u.pathname.endsWith("/consoleText");
+      if (!isApi && !isConsole) {
+        return { error: "Only /api/json and /consoleText are allowed" };
+      }
+      if (isConsole && u.search) {
+        return { error: "/consoleText takes no query string" };
+      }
+      if (isApi && u.search && !/^\?tree=[^&]*$/.test(u.search)) {
+        return { error: "/api/json only accepts a single tree= query parameter" };
+      }
+      const max = Math.min(Math.max(Number(tail_chars) || 200000, 1), 1000000);
+      const auth = Buffer.from(`${user}:${token}`).toString("base64");
+      try {
+        const res = await fetch(u.toString(), {
+          method: "GET",
+          redirect: "manual",
+          headers: { Authorization: `Basic ${auth}`, Accept: isApi ? "application/json" : "text/plain" },
+          signal: AbortSignal.timeout(100000),
+        });
+        if (res.status >= 300 && res.status < 400) {
+          return { status: res.status, ok: false, error: "Redirect not followed (credentials are only sent to ci.adoptium.net); Jenkins data is unavailable." };
+        }
+        const text = await res.text();
+        const truncated = text.length > max;
+        const body = truncated ? text.slice(text.length - max) : text;
+        if (res.status === 401 || res.status === 403) {
+          return { status: res.status, ok: false, error: "Jenkins rejected the credentials or the account lacks access; Jenkins data is unavailable." };
+        }
+        return { status: res.status, ok: res.ok, truncated, body };
+      } catch (e) {
+        return { error: `Request failed: ${e && e.name ? e.name : "error"}; Jenkins data is unavailable.` };
+      }
 safe-outputs:
   update-issue:
     target: "*"
@@ -42,10 +106,6 @@ safe-outputs:
     required-title-prefix: "Triage Automated Tests for"
     state-reason: completed
     max: 30
-  create-issue:
-    title-prefix: "Triage Automated Tests for "
-    max: 10
-    deduplicate-by-title: true
 ---
 
 # AQAvit Release Triage Agent
@@ -61,6 +121,7 @@ Background and conventions (all from [`create-release-issues.yml`](https://githu
 - Child (triage) issue title: `Triage Automated Tests for <Month> <Year> JDK<N> - <platform>`, labelled `JDK<N>`.
   Its body has `Version:`, `Platform:` (or `Headless Platform:`), optional `Matrix:`, and a checklist
   (`Triage AQAvit tests`, `Triage TCK automated tests`; headless platforms have no dev.jck TCK run).
+- Headless platforms (no dev.jck TCK run) are `aarch64_alpine-linux`, `riscv64_linux`, `x86-64_alpine-linux`, `ppc64le_linux`, `s390x_linux`, `ppc64_aix`.
 - Ignore every issue whose title starts with `Dry-run:`.
 - Examples: parent #8017 with children #8009–#8016.
 
@@ -72,9 +133,13 @@ deciding anything; deliveries and runs may overlap with human edits.
 
 ## Do not duplicate or overwrite human work (applies to every step)
 
-- Agent-written content in an issue body lives only between the markers `<!-- aqa-triage-agent:start -->` and
-  `<!-- aqa-triage-agent:end -->`. When updating a body, return the full existing body unchanged except for that block (add it if absent).
+- Agent-written content in an issue body lives only in the agent block. Every `update-issue` call that changes the agent block must set `"operation": "replace-island"`
+  explicitly (the default is `append`, which would duplicate the block on every run). The safe-output handler then adds or replaces the block itself
+  (delimited by `<!-- gh-aw-island-start:release-triage-agent -->` / `<!-- gh-aw-island-end:release-triage-agent -->`) and leaves everything outside it untouched.
+  Submit only the content of the block as the `body`, never the whole issue body and never the markers.
   Never delete or reword text outside the block, including checklist items ticked by humans.
+- The only permitted change outside the block is ticking a triage checklist item from `- [ ]` to `- [x]`, when the evidence supports it
+  (see Step 3). Do this as a separate `update-issue` call with `"operation": "replace"`, using the body you have just re-read, changing nothing but those characters. Never untick a box.
 - Read all comments and the body first. If a human has already posted Jenkins links, rerun links, failure analysis, linked
   defect issues, or an exclusion for a given job/testcase, do not repeat it. Only fill the gaps (jobs or failing testcases nobody has addressed).
 - Never post a comment equal in substance to an earlier one (yours or a human's). Post a new comment only when there is new
@@ -82,21 +147,18 @@ deciding anything; deliveries and runs may overlap with human edits.
 - If a human has assigned the issue or is actively commenting, keep your contribution additive and brief.
 - Call `noop` with a short reason when nothing new can be added.
 
-## Step 1: Create missing triage issues (gap filling only)
+## Step 1: Report missing triage issues (do not create them)
 
 For each open parent issue, compare its `Primary Platforms` / `Secondary Platforms` with the child issues linked in its checklist.
-For a platform with no open or recently closed child issue, use `create-issue` with the title `<Month> <Year> JDK<N> - <platform>`
-(month/year/JDK taken from the parent title). The safe output prepends `Triage Automated Tests for `, so the resulting title is exactly
-`Triage Automated Tests for <Month> <Year> JDK<N> - <platform>`; do not include that prefix yourself. Use label `JDK<N>`,
-and the same body layout as `create-release-issues.yml` (Version, Platform or Headless Platform, checklist, "Close this issue when checklist completed."). 
-Headless platforms are `aarch64_alpine-linux`, `riscv64_linux`, `x86-64_alpine-linux`, `ppc64le_linux`, `s390x_linux`, `ppc64_aix`.
-Do not create parent issues. If the parent body lists no platforms, create nothing.
+For a platform with no open or recently closed child issue, do not create an issue (new issues would not be linked into the parent checklist, which you may not edit).
+Instead mention the missing platform in a comment on the parent issue (`add-comment`, only if no earlier comment already reports it), so that a maintainer can run
+`create-release-issues.yml`. Do not create parent or child issues.
 
 ## Step 2: Link Jenkins jobs into child issues
 
 Only when the parent body contains a Jenkins pipeline URL:
 
-1. Use `curl -s "<pipeline-url>/api/json?tree=result,building,subBuilds[*],actions[*]"` (and the console text at
+1. Use the `jenkins-get` tool with `<pipeline-url>/api/json?tree=result,building,subBuilds[*],actions[*]` (and the console text at
    `<pipeline-url>/consoleText` if needed) to find the downstream child jobs launched by the pipeline.
    Platform-specific pipeline URLs in the parent body override the main pipeline URL for that platform.
 2. Identify, per platform, the instances of `AQA_Test_Pipeline_JCK` and `AQA_Test_Pipeline_RELEASE` and the parent test jobs
@@ -106,12 +168,17 @@ Only when the parent body contains a Jenkins pipeline URL:
    pipeline URL and each child job URL with its latest known result. Skip links already present in the body or in a human comment.
    Use `update-issue` (body) for this.
 
+**Jenkins access:** anonymous access to `ci.adoptium.net` is disabled and `ci.adoptium.net` is not reachable with `curl`. Read every Jenkins URL (`api/json`, `consoleText`) only through the
+`jenkins-get` tool, which is authenticated and read-only. It accepts only `/api/json` (with an optional `tree=` parameter) and `/consoleText` URLs, and returns the last `tail_chars` characters of the response
+(use a small `tail_chars` for large consoles). Never ask for, print, or try to find credentials. Do not fetch Grinder, `rerunJobs`, `parambuild` or other Jenkins URLs; those are only links to quote.
+Always use `curl -sSg` for TRSS requests. A tool `error`, a non-2xx `status`, an authentication failure (401/403), a redirect, or a non-zero curl exit code is "data unavailable", not "no data": say so and do not treat it as a result.
+If every Jenkins request fails with 401/403 or "credentials are not configured", call `report_incomplete` saying that the Jenkins credentials are missing or invalid, and make no other changes.
 If the parent has no Jenkins link yet, or the links return no data, do not guess URLs; `noop` for that parent.
 
 ## Step 3: Triage test results
 
-For each child issue with linked jobs, read each job's result via `<job-url>/api/json?tree=result,building,url,fullDisplayName`
-and, when needed, `<job-url>/consoleText` (use `tail`/`grep`; the files are large). Use TRSS (see "TRSS API" below) for test-level results and
+For each child issue with linked jobs, read each job's result with `jenkins-get` on `<job-url>/api/json?tree=result,building,url,fullDisplayName`
+and, when needed, `<job-url>/consoleText` (large; use a small `tail_chars`, then `grep`/`tail` the saved output file). Use TRSS (see "TRSS API" below) for test-level results and
 for history of a failing testcase across platforms, versions and implementations when that helps classification.
 Follow [Triage guidance](https://github.com/adoptium/aqa-tests/blob/master/docs/pages/Triage.md#triage-guidance) and the
 [Triage checklist](https://github.com/adoptium/aqa-tests/blob/master/docs/pages/TriageChecklist.md).
@@ -126,7 +193,7 @@ Classify each linked job by Jenkins result:
      (`adoptium/aqa-tests`, `adoptium/temurin-build`, `adoptium/infrastructure`, `eclipse-openj9/openj9`, and JBS references quoted in the console output),
      and the repo's exclude/playlist files. Link what you find rather than creating new defects.
   3. Categorise as infra problem, test problem, or product problem, based on evidence; say "unclassified" when evidence is insufficient.
-  4. Provide a rerun link. Test jobs already publish ready-made Grinder links in the build `description` (fetch
+  4. Provide a rerun link. Test jobs already publish ready-made Grinder links in the build `description` (fetch with `jenkins-get`
      `<job-url>/api/json?tree=description`; it is HTML and the URLs contain `&amp;`, which you must replace with `&`) and echo them to the
      console (`Rerun in Grinder: ...`). Use these, in this order of preference, and quote them as-is rather than rebuilding them:
      - `Rerun failed <x> test cases in Grinder with <x>_custom target`: reruns only the failed openjdk/JCK testcases (`TARGET=<x>_custom`, `CUSTOM_TARGET=<testcases>`);
@@ -166,8 +233,8 @@ Classify each linked job by Jenkins result:
 - Never invent results, URLs, parameters, or issue numbers. If a fetch fails, say the data was unavailable.
 
 Report findings with `add-comment` (one concise comment per child issue per run, only when there is new information) and record the current
-job-by-job status table in the agent block via `update-issue` (body). Tick checklist items (`- [ ]` to `- [x]`) only when the evidence
-fully supports them (for example `Triage AQAvit tests` when every required AQAvit target is complete; `Triage TCK automated tests` when every required TCK target is complete),
+job-by-job status table in the agent block via `update-issue` (body, block content only). Tick checklist items (`- [ ]` to `- [x]`, as a separate call, see "Do not duplicate or overwrite human work")
+only when the evidence fully supports them (for example `Triage AQAvit tests` when every required AQAvit target is complete; `Triage TCK automated tests` when every required TCK target is complete),
 as defined in "Required targets" below. Never untick a box.
 
 ### Required targets (what "all tests are done" means)
@@ -187,7 +254,7 @@ Each target maps to the parent job `Test_<version>_<impl>_<target>_<arch>_<os>`,
 **TCK (JCK) tests** (launched per platform by `AQA_Test_Pipeline_JCK`, with testGroup `jck`):
 - **headless** platforms: **three** targets, `sanity.jck`, `special.jck`, `extended.jck`;
 - **headful** (non-headless) platforms: **four** targets, the three above plus `dev.jck`.
-A platform is headless when the child issue says `Headless Platform:`, or it is in the headless list in Step 1.
+A platform is headless when the child issue says `Headless Platform:`, or it is in the headless list in the background section above.
 
 The JCK tests are relayed to the private temurin-compliance Jenkins (job `AQA_Test_Pipeline`), which is outside your network allowlist and which you must not try to read, so the evidence for a TCK target is the
 **launching `AQA_Test_Pipeline_JCK` build** on `ci.adoptium.net` (for example `https://ci.adoptium.net/job/AQA_Test_Pipeline_JCK/1082/`), not a `Test_..._jck_...` job. Use its `consoleText`, which for each target and platform contains:
@@ -215,14 +282,16 @@ Rules:
 
 For each required target, record exactly one of these states in the agent block's status table, so a reader can see "n of N complete" for AQAvit and for TCK:
 - **SUCCESS**: the parent job result is SUCCESS;
-- **ACCOUNTED FOR**: the parent job is UNSTABLE/FAILURE but every failing testcase is linked to a defect or exclusion, or a rerun (including a `_rerun` child) is documented as passing;
+- **ACCOUNTED FOR**: the parent job is UNSTABLE/FAILURE but **every** original failing testcase or failing child build is covered, individually, by a linked defect or exclusion, or by a passing rerun
+  of the same SDK/build whose scope includes that failure (for example a passing `_rerun` child, or a Grinder rerun listing that testcase/target). A passing rerun that covers only some of the failures
+  accounts only for those; the rest stay **FAILED / UNSTABLE**. If you cannot show that the rerun's scope includes every failure, do not use this state;
 - **FAILED / UNSTABLE** (needs triage), **IN PROGRESS**, or **NOT FOUND** (no matching parent job linked or found yet; do not guess it is fine).
 A target counts as complete only in the first two states.
 
 ### TRSS API (read-only)
 
 TRSS (Test Result Summary Service) is at `https://trss.adoptium.net`; its API is `https://trss.adoptium.net/api/<route>` with query-string
-parameters, called with `curl -s`. Routes are defined in
+parameters, called with `curl -sSg`. Routes are defined in
 [aqa-test-tools `TestResultSummaryService/routes`](https://github.com/adoptium/aqa-test-tools/tree/master/TestResultSummaryService/routes).
 
 **Safety rule: some TRSS routes modify live data even though they are plain HTTP GETs. Call ONLY the routes in the allowlist below.
@@ -256,16 +325,19 @@ Use `close-issue` (state reason `completed`) on a child issue only when **all** 
 
 - Every required target (see "Required targets") for that platform is complete: all of the AQAvit targets (nine) and all of the TCK targets (three for headless, four for headful). A required
   target with no parent job found (NOT FOUND) or still in progress blocks closing. Jobs outside the required set are ignored.
-- Either every required target is SUCCESS, **or** every required target that is not SUCCESS is ACCOUNTED FOR (linked defect/exclusion, or a rerun documented as passing),
-  and every checklist item is checked.
+- Either every required target is SUCCESS, **or** every required target that is not SUCCESS is ACCOUNTED FOR (every original failure is covered by a linked defect/exclusion, or by a passing rerun whose scope
+  includes that failure; a rerun that covers only some failures is not enough),
+  and every checklist item is checked. If in doubt, do not close; leave a comment instead.
 - The agent block and checklist reflect the final state; post the closing summary as the close comment (include final status, links, and who contributed if others helped).
 
 When all required targets are SUCCESS: update the body (status `All tests passed`, with the "n of N" counts and checklist ticked) and close with a comment.
 Do not close, tick `Triage AQAvit tests` or tick `Triage TCK automated tests` on the basis of a partial set, even if every job found so far is SUCCESS.
 If a human appears to be mid-triage (recent human comments within the last 24 hours asking for a rerun, or unchecked items you cannot verify), do not close; `noop` with the reason.
-Closing a child issue triggers `update-parent-checklist.yml`, which updates the parent; do not edit the parent issue. Do not close parent issues.
+Do not edit the parent issue and do not close parent issues. Known limitation: `update-parent-checklist.yml` runs on the `closed` event, but issues closed by this workflow's safe-output job
+use `GITHUB_TOKEN`, and events created with `GITHUB_TOKEN` do not start other workflows, so the parent checklist is not updated automatically. In the closing comment, say that the parent checklist
+needs to be updated manually.
 
 ## Output rules
 
-Use only the configured safe outputs (`create-issue`, `update-issue`, `add-comment`, `close-issue`). When nothing is needed for any issue,
+Use only the configured safe outputs (`update-issue`, `add-comment`, `close-issue`). When nothing is needed for any issue,
 call `noop` with a brief reason. If Jenkins or TRSS is unreachable for all linked jobs, call `report_incomplete` with the reason.
