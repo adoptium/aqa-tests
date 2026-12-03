@@ -49,8 +49,10 @@ Create two Jenkins credentials before registering the job.
 
 ### 2a. GitHub token for issue_status.py (`aqa-github-token`)
 
-Passed to `issue_status.py --github-token` so it can query the GitHub API for
-issue statuses without hitting anonymous rate limits.
+Used by `issue_status.py` to query the GitHub API for issue statuses without hitting
+anonymous rate limits.  Stage 1 gives it the token in the environment variable
+`AQA_ISSUE_TRACKER_GITHUB_TOKEN` (and the `AQA_GITHUB_USER` parameter as
+`AQA_ISSUE_TRACKER_GITHUB_USER`), not as `--github-token` / `--github-user`.
 
 - **Kind:** Secret text
 - **ID:** `aqa-github-token`  *(or override via the `AQA_GITHUB_TOKEN` parameter)*
@@ -66,6 +68,25 @@ Used only by the `git push` in Stage 4.  It is not needed if `GITHUB_USER` is bl
 
 TARGET resolution (Stage 2) does not use a token.  It probes
 `raw.githubusercontent.com` with unauthenticated `curl --head` requests.
+
+### How the tokens are passed
+
+Neither token appears on a command line or in a URL.  Jenkins masks credentials in
+the build log, but that does not stop another user on the agent reading them from
+`ps`, so the pipeline keeps them out of process arguments:
+
+- `issue_status.py` reads its token from the environment (see 2a).  The
+  `--github-token` option still exists for local use, but the environment variable
+  is safer.
+- Stage 4 pushes with `GIT_ASKPASS`.  It writes a small helper script,
+  `$WORKSPACE/aqa-askpass.sh`, containing only `echo "$GH_TOKEN"`, so the file holds no
+  secret.  git runs it to get the password for the plain URL
+  `https://x-access-token@github.com/<repo>.git`.  The helper is deleted afterwards,
+  even if the push fails.
+
+The token is still in the environment of the process that uses it, which only the
+same user (or root) can read.  Use a fine-grained token limited to the one
+repository (contents: write for the push token) to limit the damage if one leaks.
 
 ---
 
@@ -220,7 +241,11 @@ python3 -m unittest -v \
 `tests/pipeline_harness.groovy`, with the Jenkins steps stubbed:
 - Shell steps run for real under bash, in a temporary workspace with a git repo.
 - `curl` probes, GitHub issue lookups and Grinder results are faked.
-- `git push` is recorded (token redacted) and never executed.
+- `git push` is recorded exactly as written, and never executed.  The tests check
+  that the token is in neither the command nor the URL, and that the `GIT_ASKPASS`
+  helper prints it from the environment, holds no secret itself, and is removed.
+- Issue tracker requests are logged (the `Authorization` header only), so the tests
+  can check that `issue_status.py` still gets the token without a command-line flag.
 
 It needs a POSIX shell with `groovy`, `bash`, `jq`, `git` and `python3` on `PATH`.  On
 Windows, run it from WSL; without those tools the tests are skipped, not failed.

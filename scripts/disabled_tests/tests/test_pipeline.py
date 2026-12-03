@@ -538,6 +538,38 @@ class TestMaxFixed(unittest.TestCase):
 
 
 @requires_pipeline_tools
+class TestIssueTrackerCredentials(unittest.TestCase):
+    """Stage 1 gives issue_status.py its credentials by environment, never by argument."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ws = PipelineWorkspace(cls)
+        cls.ws.add_problemlist(MAIN_PL, pl('t/A.java', 1, 'linux-x64'))
+        _closed(cls.ws, 1)
+        cls.run_ = cls.ws.run()
+        stage1 = [s['script'] for s in cls.run_.shell if 'issue_status.py' in s['script']]
+        cls.stage1_script = stage1[-1]
+
+    def test_stage_1_command_line_has_no_credentials(self):
+        self.assertNotIn('--github-token', self.stage1_script)
+        self.assertNotIn('--github-user', self.stage1_script)
+        self.assertNotIn('test-token', self.stage1_script)
+
+    def test_issue_status_still_receives_the_token(self):
+        # "dGVzdGVyOnRlc3QtdG9rZW4=" is base64("tester:test-token"): the user from
+        # AQA_GITHUB_USER and the token from the credential binding.
+        headers = self.ws.auth_headers_sent()
+        self.assertTrue(headers)
+        self.assertEqual(set(headers), {'Basic dGVzdGVyOnRlc3QtdG9rZW4='})
+
+    def test_the_token_is_not_left_in_the_environment(self):
+        self.assertNotIn('AQA_ISSUE_TRACKER_GITHUB_TOKEN', self.run_.env)
+
+    def test_the_user_comes_from_the_job_parameter(self):
+        self.assertEqual(self.run_.env['AQA_ISSUE_TRACKER_GITHUB_USER'], 'tester')
+
+
+@requires_pipeline_tools
 class TestFixedJdkFilter(unittest.TestCase):
     """bugs.openjdk.org 'Unexclude for JDK: 22+' must not retest older JDKs."""
 
@@ -623,8 +655,31 @@ class TestPublishing(unittest.TestCase):
         self.assertIn('HEAD:refs/heads/"$S4_BRANCH"', self.pushed.pushes[0])
         self.assertEqual(self.pushed.env['S4_BRANCH'], 'auto-unexclude-42')
 
-    def test_token_is_not_in_the_recorded_command(self):
-        self.assertNotIn('test-token', self.pushed.pushes[0])
+    def test_token_is_not_in_the_push_command_or_url(self):
+        push = self.pushed.pushes[0]
+        self.assertNotIn('test-token', push)
+        self.assertNotIn('GH_TOKEN', push)
+        self.assertNotIn('x-access-token:', push)     # no "user:password@" in the URL
+        self.assertIn('https://x-access-token@github.com/', push)
+
+    def test_git_is_given_the_token_through_an_askpass_helper(self):
+        seen = self.pushed.push_env[0]
+        self.assertTrue(seen['exists'])
+        self.assertTrue(seen['executable'])
+        self.assertTrue(seen['tokenInEnv'])
+        self.assertEqual(seen['output'], 'test-token')
+
+    def test_the_askpass_helper_holds_no_secret(self):
+        self.assertFalse(self.pushed.push_env[0]['helperHasToken'])
+
+    def test_the_askpass_helper_is_removed_after_the_push(self):
+        self.assertFalse((self.pushed_ws.ws / 'aqa-askpass.sh').exists())
+
+    def test_the_askpass_helper_is_removed_even_if_the_push_fails(self):
+        self.assertFalse((self.failed_ws.ws / 'aqa-askpass.sh').exists())
+
+    def test_the_token_is_not_left_in_the_environment(self):
+        self.assertNotIn('GH_TOKEN', self.pushed.env)
 
     def test_successful_push_links_to_the_pr_page(self):
         self.assertIn('compare/master...auto-unexclude-42', self.pushed.description)

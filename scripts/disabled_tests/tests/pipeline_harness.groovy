@@ -35,6 +35,7 @@ List probes     = []
 List archived   = []
 List shellLog   = []
 List pushes     = []
+List pushEnv    = []
 Map  env        = new LinkedHashMap()
 Map  currentBuild = [description: '', result: null]
 env.WORKSPACE    = workspace
@@ -70,11 +71,20 @@ stubs.parallel = { Map m -> m.each { k, c -> c() } }
 stubs.string       = { Map m -> [kind: 'string'] + m }
 stubs.booleanParam = { Map m -> [kind: 'boolean'] + m }
 
+// Like Jenkins, the credential is only in the environment inside the block.
 stubs.withCredentials = { List creds, Closure body ->
+    List vars = []
     creds.each { c ->
-        if (c.variable) { env.put(c.variable.toString(), 'test-token') }
+        if (c.variable) {
+            vars << c.variable.toString()
+            env.put(c.variable.toString(), 'test-token')
+        }
     }
-    return body()
+    try {
+        return body()
+    } finally {
+        vars.each { env.remove(it) }
+    }
 }
 
 stubs.withEnv = { List kv, Closure body ->
@@ -124,9 +134,21 @@ stubs.sh = { Object arg ->
         return opts.returnStdout ? '' : (opts.returnStatus ? 0 : null)
     }
 
-    // git push is recorded (token redacted), never executed.
+    // git push is recorded exactly as written (so a test can see whether a token
+    // is in the command), never executed.  The credentials git would be given
+    // are recorded too: the GIT_ASKPASS helper must exist, be executable, hold no
+    // secret itself, and print the token from its environment.
     if (script.contains(' push ')) {
-        pushes << script.replaceAll(/x-access-token:[^@]*@/, 'x-access-token:***@')
+        pushes << script
+        Map seen = [askpass: env.get('GIT_ASKPASS'), tokenInEnv: env.get('GH_TOKEN') != null]
+        if (seen.askpass) {
+            File helper = new File(seen.askpass.toString())
+            seen.exists        = helper.exists()
+            seen.executable    = helper.canExecute()
+            seen.helperHasToken = helper.exists() && helper.getText('UTF-8').contains('test-token')
+            seen.output        = runBash('"$GIT_ASKPASS"').out.trim()
+        }
+        pushEnv << seen
         if (cfg.pushFails) {
             throw new RuntimeException('simulated git push failure')
         }
@@ -192,6 +214,7 @@ def result = [
     probes  : probes,
     archived: archived,
     pushes  : pushes,
+    pushEnv : pushEnv,
     shell   : shellLog,
     env     : env.collectEntries { k, v -> [(k.toString()): v?.toString()] },
     build   : [description: currentBuild.description?.toString(), result: currentBuild.result?.toString()],

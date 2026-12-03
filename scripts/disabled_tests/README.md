@@ -151,7 +151,9 @@ Fetch issue status for each disabled test
 optional arguments:
   -h, --help            show this help message and exit
   --github-user USER    GitHub User used for API [env: AQA_ISSUE_TRACKER_GITHUB_USER]
-  --github-token TOKEN  GitHub Token used for API [env: AQA_ISSUE_TRACKER_GITHUB_TOKEN]
+  --github-token TOKEN  GitHub Token used for API [env: AQA_ISSUE_TRACKER_GITHUB_TOKEN].
+                        Prefer the environment variable: a command-line argument can be
+                        read by other users on the machine (ps), and ends up in shell history.
   --max-workers MAX_WORKERS
                         Maximum number of threads to spawn, default determined by ThreadPoolExecutor
   --max-fixed N         Stop after N fixed issues. 0 = no limit.
@@ -192,6 +194,8 @@ python scripts/disabled_tests/issue_status.py > out.json
 ```
 
 #### Passing GitHub token using CLI
+Less safe than the environment variable: the token is visible to other users in `ps`
+and is saved in your shell history. The Jenkins pipeline does not do this.
 ```shell
 cat exclude_out.json |
 python scripts/disabled_tests/issue_status.py --github-user foobar --github-token abcdefghijklmnopqrst > out.json 2> errors.log

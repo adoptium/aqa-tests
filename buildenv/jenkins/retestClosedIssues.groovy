@@ -60,6 +60,10 @@ def maxFixedFlag = MAX_FIXED > 0 ? "--max-fixed ${MAX_FIXED}" : ''
 // issue_status.py is our stdlib rewrite (no pip required). It is copied from
 // scripts/disabled_tests/ into the upstream aqa-tests clone working
 // directory at runtime so it sits next to exclude_parser.py and common/.
+//
+// The GitHub user and token reach issue_status.py through the environment
+// (AQA_ISSUE_TRACKER_GITHUB_USER / AQA_ISSUE_TRACKER_GITHUB_TOKEN), never as
+// command-line arguments, which any user on the agent can read with ps.
 def s1Script = "set -e\n" +
     "cd \"\$WORKSPACE/aqa-tests\"\n" +
     "cp \"\$S1_ISSUE_STATUS_SRC\" scripts/disabled_tests/issue_status.py\n" +
@@ -75,8 +79,6 @@ def s1Script = "set -e\n" +
     "cat exclude_files.txt | python3 scripts/disabled_tests/exclude_parser.py > exclude.json\n" +
     "jq -s '${flattenFn}' exclude.json > all.json\n" +
     "cat all.json | python3 scripts/disabled_tests/issue_status.py \\\n" +
-    "    --github-user \"\$S1_AQA_USER\" \\\n" +
-    "    --github-token \"\$AQA_GH_TOKEN\" \\\n" +
     "    \$S1_MAX_FIXED_ARG > output.json\n"
 
 // ============================================================================
@@ -91,13 +93,16 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
         sh "if [ ! -d \"\$WORKSPACE/aqa-tests/.git\" ]; then git clone --depth 1 https://github.com/adoptium/aqa-tests.git \"\$WORKSPACE/aqa-tests\"; else git -C \"\$WORKSPACE/aqa-tests\" fetch --depth 1 origin && git -C \"\$WORKSPACE/aqa-tests\" reset --hard origin/HEAD; fi"
 
         env.S1_MAX_FIXED_ARG     = maxFixedFlag
-        env.S1_AQA_USER          = params.AQA_GITHUB_USER ?: env.AQA_GITHUB_USER ?: ''
+        def aqaUser = params.AQA_GITHUB_USER ?: env.AQA_GITHUB_USER ?: ''
+        if (aqaUser) {
+            env.AQA_ISSUE_TRACKER_GITHUB_USER = aqaUser
+        }
         env.S1_JDK_IMPL          = JDK_IMPL_ARG
         // Resolve the path to our stdlib issue_status.py relative to this SCM workspace.
         env.S1_ISSUE_STATUS_SRC  = "${env.WORKSPACE}/scripts/disabled_tests/issue_status.py"
 
         def aqaCredId = params.AQA_GITHUB_TOKEN ?: 'aqa-github-token'
-        withCredentials([string(credentialsId: aqaCredId, variable: 'AQA_GH_TOKEN')]) {
+        withCredentials([string(credentialsId: aqaCredId, variable: 'AQA_ISSUE_TRACKER_GITHUB_TOKEN')]) {
             sh(script: s1Script)
         }
 
@@ -515,10 +520,22 @@ stage('Push unexclusion branch') {
             savePatch()
             currentBuild.description += '<br>No push (GITHUB_USER blank) - patch artifact available'
         } else {
+            // The token must not appear on a command line or in a URL, where other
+            // users on the agent could read it with ps (and where git may copy it
+            // into error messages or .git/config).  git asks GIT_ASKPASS for the
+            // password instead; the helper prints $GH_TOKEN from its environment, so
+            // the helper file itself holds no secret.  The user name is not secret
+            // and is in the URL so that git only asks for the password.
+            def askpass = "${env.WORKSPACE}/aqa-askpass.sh"
+            env.S4_ASKPASS = askpass
             def ghCredId4 = params.GITHUB_TOKEN ?: 'github-token'
             withCredentials([string(credentialsId: ghCredId4, variable: 'GH_TOKEN')]) {
                 try {
-                    sh("GIT_TERMINAL_PROMPT=0 git -C \"\$WORKSPACE/aqa-tests\" push \"https://x-access-token:\$GH_TOKEN@github.com/\$S4_REPO.git\" HEAD:refs/heads/\"\$S4_BRANCH\"")
+                    writeFile(file: askpass, text: '#!/bin/sh\necho "$GH_TOKEN"\n')
+                    sh("chmod 700 \"\$S4_ASKPASS\"")
+                    withEnv(["GIT_ASKPASS=${askpass}"]) {
+                        sh("GIT_TERMINAL_PROMPT=0 git -C \"\$WORKSPACE/aqa-tests\" push \"https://x-access-token@github.com/\$S4_REPO.git\" HEAD:refs/heads/\"\$S4_BRANCH\"")
+                    }
 
                     def compareUrl = "https://github.com/${repo}/compare/master...${branchName}?expand=1"
                     echo "Branch pushed successfully: ${branchName}"
@@ -530,6 +547,8 @@ stage('Push unexclusion branch') {
                     savePatch()
                     currentBuild.result = 'UNSTABLE'
                     currentBuild.description += '<br>Push failed - patch artifact available'
+                } finally {
+                    sh("rm -f \"\$S4_ASKPASS\"")
                 }
             }
         }

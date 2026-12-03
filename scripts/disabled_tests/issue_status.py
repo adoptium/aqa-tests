@@ -728,7 +728,10 @@ def main():
     parser.add_argument('--github-user',  metavar='USER',
                         help=f"GitHub User used for API [env: {GITHUB_USER_ENV}]")
     parser.add_argument('--github-token', metavar='TOKEN',
-                        help=f"GitHub Token used for API [env: {GITHUB_TOKEN_ENV}]")
+                        help=f"GitHub Token used for API [env: {GITHUB_TOKEN_ENV}]. "
+                             "Prefer the environment variable: a command-line argument "
+                             "can be read by other users on the machine (ps), and ends "
+                             "up in shell history.")
     parser.add_argument('--max-workers', type=int, default=None,
                         help="Maximum number of threads (default: ThreadPoolExecutor default)")
     parser.add_argument('--max-fixed', type=int, default=0, metavar='N',

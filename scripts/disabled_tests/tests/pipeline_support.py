@@ -76,6 +76,7 @@ class PipelineRun:
         self.archived = data['archived']
         self.shell = data['shell']
         self.pushes = data['pushes']
+        self.push_env = data['pushEnv']
         self.env = data['env']
         self.build_result = data['build']['result']
         self.description = data['build']['description'] or ''
@@ -138,6 +139,11 @@ class PipelineWorkspace:
     def fake_http_error(self, url: str, code: int, headers: Optional[dict] = None) -> None:
         """Make *url* answer with an HTTP error (e.g. 429 with a Retry-After header)."""
         self.http[url] = {'__error__': code, 'headers': headers or {}}
+
+    def auth_headers_sent(self):
+        """Authorization header of each issue tracker request in the last run ('-' = none)."""
+        return self.http_log.read_text(encoding='utf-8').splitlines()
+
     def read_problemlist(self, rel_path: str) -> str:
         return (self.aqa / rel_path).read_text(encoding='utf-8')
 
@@ -177,12 +183,15 @@ class PipelineWorkspace:
         self._commit_baseline()
         http_file = self.root / 'fake_http.json'
         http_file.write_text(json.dumps(self.http), encoding='utf-8')
+        self.http_log = self.root / 'fake_http_auth.log'
+        self.http_log.write_text('', encoding='utf-8')
         cfg = {
             'script': str(PIPELINE_SCRIPT),
             'workspace': str(self.ws),
             'params': {'AQA_GITHUB_USER': 'tester', **(params or {})},
             'env': {
                 'FAKE_HTTP_FILE': str(http_file),
+                'FAKE_HTTP_LOG': str(self.http_log),
                 'PYTHONPATH': str(FAKE_HTTP_DIR),
             },
             'jobResults': job_results or {},
