@@ -8,11 +8,12 @@
 //     resolution, deduplication, job selection, result classification, summary)
 //   - every shell step, which runs under bash in the test workspace
 //     (Stage 1 runs the real exclude_parser.py; Stage 4 runs the real
-//     remove_exclusions.py and real git commands)
+//     remove_exclusions.py and real git commands, except git push, which is
+//     only recorded)
 //
 // Only the network is faked: curl probes are answered from the config, Grinder
-// jobs return the results given in the config, and issue_status.py is a local
-// stand-in placed in the workspace by the test.
+// jobs return the results given in the config, and issue and bug tracker
+// requests made by issue_status.py are answered by a fake urlopen.
 //
 // Compatible with Groovy 2.4 and later.
 
@@ -123,15 +124,6 @@ stubs.sh = { Object arg ->
         // cfg.existingContains: null = every probed URL exists; otherwise a URL
         // exists if it contains any of the listed substrings.
         return (existing == null || existing.any { url.contains(it.toString()) }) ? 'YES' : 'NO'
-    }
-
-    // No network: the upstream clone is pre-populated by the test, so skip the
-    // clone / fetch / reset steps.
-    if (script.contains('git clone --depth 1') ||
-        script.contains('fetch --depth 1 origin') ||
-        script.contains('reset --hard origin/HEAD')) {
-        shellLog << [script: script, rc: 0, out: '', err: '', skipped: true]
-        return opts.returnStdout ? '' : (opts.returnStatus ? 0 : null)
     }
 
     // git push is recorded exactly as written (so a test can see whether a token

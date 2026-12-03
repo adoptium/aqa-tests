@@ -3,13 +3,16 @@ Support code for tests that run the REAL buildenv/jenkins/retestClosedIssues.gro
 
 A PipelineWorkspace builds a throw-away Jenkins WORKSPACE:
 
-    <root>/ws/                          the "SCM checkout" ($WORKSPACE)
-        scripts/disabled_tests/         real issue_status.py and remove_exclusions.py
-    <root>/ws/aqa-tests/                the "upstream clone" (a real git repo)
-        scripts/disabled_tests/         real exclude_parser.py and common/
+    <root>/ws/                          the "SCM checkout" ($WORKSPACE), a real git repo
+        scripts/disabled_tests/         the real scripts (issue_status.py,
+                                        remove_exclusions.py, exclude_parser.py, common/)
         openjdk/excludes/...            ProblemList files supplied by the test
 
-and runs the pipeline through pipeline_harness.groovy.  Jenkins steps are stubbed
+The pipeline works only in this checkout; it must not clone anything.  The
+checkout has an "origin" remote (see origin_url), which is where the pipeline
+decides to push.  Pushes are recorded by the harness, never executed.
+
+The pipeline runs through pipeline_harness.groovy.  Jenkins steps are stubbed
 by the harness; the shell steps (exclude_parser.py, issue_status.py,
 remove_exclusions.py, git) really run.  Only the network is faked: issue tracker
 and raw.githubusercontent.com answers come from the test, and Grinder results
@@ -104,32 +107,26 @@ class PipelineWorkspace:
         else:
             owner.addCleanup(shutil.rmtree, self.root, True)
         self.ws = self.root / 'ws'
-        self.aqa = self.ws / 'aqa-tests'
         self.http: Dict[str, object] = {}
         self._committed = False
+        # The remote the SCM checkout was cloned from; the pipeline pushes there.
+        self.origin_url = 'https://github.com/adoptium/aqa-tests.git'
 
-        # "SCM checkout": the scripts the pipeline copies into the upstream clone.
-        scm_scripts = self.ws / 'scripts' / 'disabled_tests'
-        scm_scripts.mkdir(parents=True)
-        for name in ('issue_status.py', 'remove_exclusions.py'):
-            shutil.copy2(DISABLED_TESTS_DIR / name, scm_scripts / name)
-
-        # "Upstream clone": parser + shared modules, as in adoptium/aqa-tests.
-        clone_scripts = self.aqa / 'scripts' / 'disabled_tests'
-        clone_scripts.mkdir(parents=True)
-        shutil.copy2(DISABLED_TESTS_DIR / 'exclude_parser.py', clone_scripts / 'exclude_parser.py')
-        shutil.copytree(DISABLED_TESTS_DIR / 'common', clone_scripts / 'common',
+        scripts = self.ws / 'scripts' / 'disabled_tests'
+        scripts.mkdir(parents=True)
+        for name in ('issue_status.py', 'remove_exclusions.py', 'exclude_parser.py'):
+            shutil.copy2(DISABLED_TESTS_DIR / name, scripts / name)
+        shutil.copytree(DISABLED_TESTS_DIR / 'common', scripts / 'common',
                         ignore=shutil.ignore_patterns('__pycache__'))
 
         # Stage 1 runs "find openjdk/excludes/alpine" under "set -e", so the real
         # repo's directory layout must exist even when a scenario has no alpine file.
-        (self.aqa / 'openjdk' / 'excludes' / 'alpine').mkdir(parents=True)
-
+        (self.ws / 'openjdk' / 'excludes' / 'alpine').mkdir(parents=True)
 
     # -- building the scenario ------------------------------------------------
 
     def add_problemlist(self, rel_path: str, *lines: str) -> None:
-        path = self.aqa / rel_path
+        path = self.ws / rel_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
@@ -145,10 +142,10 @@ class PipelineWorkspace:
         return self.http_log.read_text(encoding='utf-8').splitlines()
 
     def read_problemlist(self, rel_path: str) -> str:
-        return (self.aqa / rel_path).read_text(encoding='utf-8')
+        return (self.ws / rel_path).read_text(encoding='utf-8')
 
     def _git(self, *args: str) -> str:
-        proc = subprocess.run(['git', *args], cwd=self.aqa, capture_output=True, text=True)
+        proc = subprocess.run(['git', *args], cwd=self.ws, capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr}")
         return proc.stdout
@@ -168,19 +165,28 @@ class PipelineWorkspace:
                   'commit', '-q', '-m', 'baseline')
         self._committed = True
 
+    def _apply_origin(self) -> None:
+        """Make the checkout's "origin" remote point at self.origin_url ('' = no remote)."""
+        subprocess.run(['git', 'config', '--unset', 'remote.origin.url'], cwd=self.ws,
+                       capture_output=True)
+        if self.origin_url:
+            self._git('config', 'remote.origin.url', self.origin_url)
+
     # -- running --------------------------------------------------------------
 
     def run(self, params: Optional[dict] = None, job_results: Optional[dict] = None,
             default_result: str = 'SUCCESS', existing_contains=None,
-            push_fails: bool = False) -> PipelineRun:
+            push_fails: bool = False, env: Optional[dict] = None) -> PipelineRun:
         """
         Run the whole pipeline.
           params          Jenkins job parameters (strings), e.g. {'MAX_GRINDERS': '6'}
           job_results     {"jdk<VER>|<PLATFORM>|<TEST>": 'FAILURE'|'ABORTED'|'THROW'|...}
           existing_contains  None = every probed raw.githubusercontent.com URL exists;
                           otherwise a list of substrings, one of which must be in the URL
+          env             extra Jenkins environment variables, e.g. {'BRANCH_NAME': 'release'}
         """
         self._commit_baseline()
+        self._apply_origin()
         http_file = self.root / 'fake_http.json'
         http_file.write_text(json.dumps(self.http), encoding='utf-8')
         self.http_log = self.root / 'fake_http_auth.log'
@@ -193,6 +199,7 @@ class PipelineWorkspace:
                 'FAKE_HTTP_FILE': str(http_file),
                 'FAKE_HTTP_LOG': str(self.http_log),
                 'PYTHONPATH': str(FAKE_HTTP_DIR),
+                **(env or {}),
             },
             'jobResults': job_results or {},
             'defaultJobResult': default_result,

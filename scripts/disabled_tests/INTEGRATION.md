@@ -22,13 +22,20 @@ The files are already at their correct locations within this repository:
 `retestClosedIssues.groovy` lives in `buildenv/jenkins/` alongside all other
 aqa-tests pipeline files (`aqaTestPipeline.groovy`, `perfPipeline.groovy`, etc.).
 
-The pipeline runs in a fresh clone of upstream `adoptium/aqa-tests` (in
-`$WORKSPACE/aqa-tests`), not in the SCM checkout.  It copies two scripts from the SCM
-checkout into that clone at run time:
+The pipeline works only in the SCM checkout (`$WORKSPACE`, from `checkout scm`).  It
+does not clone `adoptium/aqa-tests` or any other repository.  The scripts it runs
+(`exclude_parser.py`, `issue_status.py`, `remove_exclusions.py` and `common/`), the
+ProblemList files it reads and edits, and the branch it commits to are all in that
+checkout.  So:
 
-- Stage 1 copies `issue_status.py` (the stdlib rewrite replaces the upstream
-  version, which needs `requests`).
-- Stage 4 copies `remove_exclusions.py`, then runs:
+- A change to any script in `scripts/disabled_tests/` takes effect as soon as the job
+  runs from the branch that holds it.
+- The ProblemLists it retests are the ones on the branch the job runs from.  To retest
+  upstream's lists, run the job from a branch that matches upstream.
+- The branch is pushed to the repository the checkout came from (see Stage 4 in
+  section 6).
+
+Stage 4 runs:
 
 ```
 python3 scripts/disabled_tests/remove_exclusions.py \
@@ -36,10 +43,7 @@ python3 scripts/disabled_tests/remove_exclusions.py \
     --workspace .
 ```
 
-`exclude_parser.py` and `common/` are used from the upstream clone as they are.
-This means a change to `exclude_parser.py` or `common/` only takes effect in the
-pipeline once it is merged upstream.  If you move a copied script, update the path
-in `retestClosedIssues.groovy`.
+If you move a script, update the path in `retestClosedIssues.groovy`.
 
 ---
 
@@ -64,7 +68,8 @@ Used only by the `git push` in Stage 4.  It is not needed if `GITHUB_USER` is bl
 
 - **Kind:** Secret text
 - **ID:** `github-token`  *(or override via the `GITHUB_TOKEN` parameter)*
-- **Scope:** `repo` (write access to the repository the branch is pushed to)
+- **Scope:** `repo` (write access to the repository the job's SCM checkout came from,
+  because that is where the branch is pushed)
 
 TARGET resolution (Stage 2) does not use a token.  It probes
 `raw.githubusercontent.com` with unauthenticated `curl --head` requests.
@@ -176,11 +181,16 @@ the `node()` calls in `retestClosedIssues.groovy`.
    retested, plus the number aborted.
 4. **Push unexclusion branch.**  Runs `remove_exclusions.py` on the passing results.
    Each exclude file is judged only on the jobs that came from it.  If anything
-   changed, it commits and pushes branch `auto-unexclude-<build>` to
-   `adoptium/aqa-tests` and prints a compare URL for creating the PR.  It does not
-   call the GitHub REST API, create the PR or assign a reviewer.  If `GITHUB_USER` is
-   blank or the push fails (the build is then `UNSTABLE`), it archives
-   `unexclude-build-<build>.patch` and prints the manual steps instead.
+   changed, it commits and pushes branch `auto-unexclude-<build>` to the repository
+   the SCM checkout came from (its `origin`, which must be on github.com) and prints a
+   compare URL for creating the PR.  The compare URL's base branch is the branch the
+   job runs from (`CHANGE_TARGET`, `BRANCH_NAME` or `GIT_BRANCH`), or `master` if none
+   is set.  It does not call the GitHub REST API, create the PR or assign a reviewer.
+   If `GITHUB_USER` is blank, the push fails, or `origin` is not a GitHub repository
+   (the last two make the build `UNSTABLE`), it archives
+   `unexclude-build-<build>.patch` and prints the manual steps instead.  That patch is
+   made from the SCM checkout, so it may not apply cleanly to another repository whose
+   exclude files differ.
 
 Failure handling to be aware of:
 - A URL whose GitHub requests keep failing is skipped after its retries run out
@@ -211,6 +221,8 @@ smoke-run:
 ## 8. What the pipeline does NOT do
 
 - It does **not** modify `master` directly — it only pushes a branch.
+- It does **not** clone or fetch anything.  Whatever the SCM checkout holds is what it
+  retests and edits.
 - It does **not** create the PR, call the GitHub REST API, or assign a reviewer.
   A human opens the PR from the printed URL and reviews it.
 - It does **not** retest or modify non-hotspot exclusions (openj9, ibm, etc.),
@@ -242,7 +254,9 @@ python3 -m unittest -v \
 
 `test_pipeline` runs the **real** `retestClosedIssues.groovy` through
 `tests/pipeline_harness.groovy`, with the Jenkins steps stubbed:
-- Shell steps run for real under bash, in a temporary workspace with a git repo.
+- Shell steps run for real under bash, in a temporary workspace that is itself a git
+  repo (the "SCM checkout"), with a fake `origin`.  The tests check that nothing is
+  cloned, fetched or reset, and that the push and compare URLs come from `origin`.
 - `curl` probes, GitHub issue lookups and Grinder results are faked.
 - `git push` is recorded exactly as written, and never executed.  The tests check
   that the token is in neither the command nor the URL, and that the `GIT_ASKPASS`
@@ -252,7 +266,7 @@ python3 -m unittest -v \
 
 It needs a POSIX shell with `groovy`, `bash`, `jq`, `git` and `python3` on `PATH`.  On
 Windows, run it from WSL; without those tools the tests are skipped, not failed.
-The suite takes about a minute.
+The suite takes a few minutes.
 
 ```bash
 cd scripts/disabled_tests

@@ -9,6 +9,11 @@
 // Stage 2: Fan out to Grinder (max 100 jobs, deduplicated by test+platform+JDK).
 // Stage 3: Collect results and produce a human-readable summary.
 // Stage 4: Push branch and generate URL to create a PR removing passing tests.
+//
+// The whole pipeline works inside the SCM checkout of this job ($WORKSPACE, from
+// "checkout scm").  It does not clone any other repository: the ProblemList files
+// it reads and edits, and the scripts it runs, are the ones in that checkout.  The
+// branch is pushed back to the repository the job was checked out from.
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -22,7 +27,10 @@
 //                 Set to a small number (e.g. 3) for quick smoke-runs.
 // AQA_GITHUB_USER  - GitHub username for issue_status.py API auth
 // AQA_GITHUB_TOKEN - Credential ID for the GitHub token used by issue_status.py
-// GITHUB_TOKEN  - Credential ID for the GitHub API token (used for git push)
+// GITHUB_TOKEN  - Credential ID for the GitHub API token (used for git push).
+//                 It needs write access to the repository this job was checked
+//                 out from (the SCM repository), because that is where the
+//                 branch is pushed.
 // GITHUB_USER   - GitHub user; if blank, Stage 4 skips git push and only archives a patch
 // GRINDER_JOB   - name of the upstream Grinder job (default: "Grinder")
 // MAX_GRINDERS  - hard cap on parallel Grinder jobs (default: 100)
@@ -57,16 +65,11 @@ def globPat   = '[0-9]'   // stored as a variable so '[' never appears inline be
 def flattenFn = 'flatten(1)'
 def maxFixedFlag = MAX_FIXED > 0 ? "--max-fixed ${MAX_FIXED}" : ''
 
-// issue_status.py is our stdlib rewrite (no pip required). It is copied from
-// scripts/disabled_tests/ into the upstream aqa-tests clone working
-// directory at runtime so it sits next to exclude_parser.py and common/.
-//
 // The GitHub user and token reach issue_status.py through the environment
 // (AQA_ISSUE_TRACKER_GITHUB_USER / AQA_ISSUE_TRACKER_GITHUB_TOKEN), never as
 // command-line arguments, which any user on the agent can read with ps.
 def s1Script = "set -e\n" +
-    "cd \"\$WORKSPACE/aqa-tests\"\n" +
-    "cp \"\$S1_ISSUE_STATUS_SRC\" scripts/disabled_tests/issue_status.py\n" +
+    "cd \"\$WORKSPACE\"\n" +
     "find openjdk/excludes -maxdepth 1 -name 'ProblemList_openjdk${globPat}*.txt' ! -name '*-*.txt' > exclude_files.txt\n" +
     "find openjdk/excludes/alpine -name 'ProblemList_openjdk${globPat}*.txt' ! -name '*-*.txt' >> exclude_files.txt\n" +
     "if [ -n \"\$S1_JDK_IMPL\" ] && [ -d \"openjdk/excludes/vendors/\$S1_JDK_IMPL\" ]; then\n" +
@@ -90,23 +93,19 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
     stage('Parse disabled tests') {
         checkout scm
 
-        sh "if [ ! -d \"\$WORKSPACE/aqa-tests/.git\" ]; then git clone --depth 1 https://github.com/adoptium/aqa-tests.git \"\$WORKSPACE/aqa-tests\"; else git -C \"\$WORKSPACE/aqa-tests\" fetch --depth 1 origin && git -C \"\$WORKSPACE/aqa-tests\" reset --hard origin/HEAD; fi"
-
         env.S1_MAX_FIXED_ARG     = maxFixedFlag
         def aqaUser = params.AQA_GITHUB_USER ?: env.AQA_GITHUB_USER ?: ''
         if (aqaUser) {
             env.AQA_ISSUE_TRACKER_GITHUB_USER = aqaUser
         }
         env.S1_JDK_IMPL          = JDK_IMPL_ARG
-        // Resolve the path to our stdlib issue_status.py relative to this SCM workspace.
-        env.S1_ISSUE_STATUS_SRC  = "${env.WORKSPACE}/scripts/disabled_tests/issue_status.py"
 
         def aqaCredId = params.AQA_GITHUB_TOKEN ?: 'aqa-github-token'
         withCredentials([string(credentialsId: aqaCredId, variable: 'AQA_ISSUE_TRACKER_GITHUB_TOKEN')]) {
             sh(script: s1Script)
         }
 
-        def all = readJSON(file: "${env.WORKSPACE}/aqa-tests/output.json") as List
+        def all = readJSON(file: "${env.WORKSPACE}/output.json") as List
 
         def jdkFilter = params.JDK_VERSIONS ? params.JDK_VERSIONS.split(',').collect { it.trim() } : []
 
@@ -132,6 +131,29 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
 
         echo "Found ${candidates.size()} closed-issue candidates after filtering."
     }
+}
+
+// ============================================================================
+// Push-target helpers
+// ============================================================================
+
+// Returns "owner/repo" for a GitHub remote URL, or '' if it is not a GitHub URL.
+// Handles https (with or without credentials), ssh (git@github.com:owner/repo.git)
+// and ssh:// forms, with or without the .git suffix.  Any credentials in the URL
+// are dropped, so the result is safe to log.
+def githubRepoFromUrl(String remoteUrl) {
+    def u = (remoteUrl ?: '').trim()
+    def host = 'github.com'
+    def idx = u.indexOf(host)
+    if (idx < 0) return ''
+    if (idx > 0 && !(u.substring(idx - 1, idx) in ['/', '@'])) return ''
+    def rest = u.substring(idx + host.length())
+    if (!(rest.startsWith(':') || rest.startsWith('/'))) return ''
+    rest = rest.substring(1)
+    if (rest.endsWith('/')) rest = rest.substring(0, rest.length() - 1)
+    if (rest.endsWith('.git')) rest = rest.substring(0, rest.length() - 4)
+    def parts = rest.tokenize('/')
+    return parts.size() == 2 ? parts.join('/') : ''
 }
 
 // ============================================================================
@@ -456,30 +478,20 @@ stage('Push unexclusion branch') {
     node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
         checkout scm
 
-        // Ensure upstream aqa-tests clone exists on this agent
-        def aqaDir = "${env.WORKSPACE}/aqa-tests"
-        if (!fileExists("${aqaDir}/.git")) {
-            sh "git clone --depth 1 https://github.com/adoptium/aqa-tests.git ${aqaDir}"
-        } else {
-            sh "git -C ${aqaDir} fetch --depth 1 origin"
-            sh "git -C ${aqaDir} reset --hard origin/HEAD"
-        }
-
-        // Copy remove_exclusions.py from this SCM branch into the upstream clone
-        def srcScript = "${env.WORKSPACE}/scripts/disabled_tests/remove_exclusions.py"
-        def dstScript = "${aqaDir}/scripts/disabled_tests/remove_exclusions.py"
-        sh "cp ${srcScript} ${dstScript}"
-
-        def repo        = 'adoptium/aqa-tests'
+        // Everything below runs in this SCM checkout.  The branch is pushed to the
+        // repository it was checked out from, so work out which one that is.
+        def originUrl = sh(script: 'git config --get remote.origin.url || true', returnStdout: true).trim()
+        def repo        = githubRepoFromUrl(originUrl)
+        def baseBranch  = (env.CHANGE_TARGET ?: env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'master').replaceFirst('^origin/', '')
         def branchName  = "auto-unexclude-${env.BUILD_NUMBER}"
         def summaryText = env.SUMMARY_TEXT
         def passingKeys = env.PASSING_KEYS.split('\n').toList()
 
         // Write passing test keys from Stage 2 for remove_exclusions.py
-        writeFile(file: "${aqaDir}/passing_keys.txt", text: passingKeys.join('\n'))
+        writeFile(file: "${env.WORKSPACE}/passing_keys.txt", text: passingKeys.join('\n'))
 
         def commitMsg = "chore: remove exclusions for tests that now pass\n\nAuto-generated by retestClosedIssues (build #${env.BUILD_NUMBER}).\n${summaryText}"
-        writeFile(file: "${env.WORKSPACE}/aqa-tests/commit_message.txt", text: commitMsg)
+        writeFile(file: "${env.WORKSPACE}/commit_message.txt", text: commitMsg)
 
         def skipSection = ''
         if (targetErrors) {
@@ -493,16 +505,16 @@ stage('Push unexclusion branch') {
         env.S4_GITHUB_USER = GITHUB_USER ?: 'jenkins-bot'
         env.S4_REPO        = repo
 
-        sh("cd \"\$WORKSPACE/aqa-tests\" && git config user.email 'jenkins@adoptium.net' && git config user.name \"\$S4_GITHUB_USER\" && git checkout -b \"\$S4_BRANCH\" 2>/dev/null || git checkout \"\$S4_BRANCH\"")
-        sh("cd \"\$WORKSPACE/aqa-tests\" && python3 scripts/disabled_tests/remove_exclusions.py --keys-file passing_keys.txt --workspace .")
-        def hasChanges = sh(script: "cd \"\$WORKSPACE/aqa-tests\" && git add openjdk/excludes && ! git diff --cached --quiet", returnStatus: true) == 0
+        sh("cd \"\$WORKSPACE\" && git config user.email 'jenkins@adoptium.net' && git config user.name \"\$S4_GITHUB_USER\" && git checkout -b \"\$S4_BRANCH\" 2>/dev/null || git checkout \"\$S4_BRANCH\"")
+        sh("cd \"\$WORKSPACE\" && python3 scripts/disabled_tests/remove_exclusions.py --keys-file passing_keys.txt --workspace .")
+        def hasChanges = sh(script: "cd \"\$WORKSPACE\" && git add openjdk/excludes && ! git diff --cached --quiet", returnStatus: true) == 0
         if (!hasChanges) {
-            sh("rm -f \"\$WORKSPACE/aqa-tests/commit_message.txt\"")
+            sh("rm -f \"\$WORKSPACE/commit_message.txt\"")
             echo 'No ProblemList changes were made - no patch needs to be created.'
             currentBuild.description += '<br>No changes - no patch created'
             return
         }
-        sh("cd \"\$WORKSPACE/aqa-tests\" && git commit -F commit_message.txt && rm -f commit_message.txt")
+        sh("cd \"\$WORKSPACE\" && git commit -F commit_message.txt && rm -f commit_message.txt")
 
         echo "=== SUGGESTED PR DESCRIPTION ===\n${prBody}\n================================"
 
@@ -510,15 +522,23 @@ stage('Push unexclusion branch') {
         def savePatch = {
             def patchFile = "unexclude-build-${env.BUILD_NUMBER}.patch"
             env.S4_PATCH_FILE = patchFile
-            sh("cd \"\$WORKSPACE/aqa-tests\" && git format-patch -1 HEAD --stdout > \"\$WORKSPACE/\$S4_PATCH_FILE\"")
+            sh("cd \"\$WORKSPACE\" && git format-patch -1 HEAD --stdout > \"\$WORKSPACE/\$S4_PATCH_FILE\"")
             archiveArtifacts artifacts: patchFile, fingerprint: true
-            echo "Manual steps: download ${patchFile}, then: git clone https://github.com/${repo}.git && cd aqa-tests && git checkout -b ${branchName} && git am < ${patchFile} && git push origin ${branchName}"
+            def cloneUrl = repo ? "https://github.com/${repo}.git" : '<url of the repository this job was checked out from>'
+            def cloneDir = repo ? repo.tokenize('/').last() : '<repository directory>'
+            echo "Manual steps: download ${patchFile}, then: git clone ${cloneUrl} && cd ${cloneDir} && git checkout -b ${branchName} origin/${baseBranch} && git am < ${patchFile} && git push origin ${branchName}"
+            echo "Note: the patch was made against this job's checkout. It may not apply cleanly if the exclude files on ${baseBranch} differ."
         }
 
         if (!GITHUB_USER) {
             echo 'GITHUB_USER is blank - skipping git push.'
             savePatch()
             currentBuild.description += '<br>No push (GITHUB_USER blank) - patch artifact available'
+        } else if (!repo) {
+            echo "WARNING: cannot push - the SCM checkout's origin is not a GitHub repository (origin: ${originUrl ? 'set' : 'not set'})."
+            savePatch()
+            currentBuild.result = 'UNSTABLE'
+            currentBuild.description += '<br>No push (origin is not a GitHub repository) - patch artifact available'
         } else {
             // The token must not appear on a command line or in a URL, where other
             // users on the agent could read it with ps (and where git may copy it
@@ -534,10 +554,10 @@ stage('Push unexclusion branch') {
                     writeFile(file: askpass, text: '#!/bin/sh\necho "$GH_TOKEN"\n')
                     sh("chmod 700 \"\$S4_ASKPASS\"")
                     withEnv(["GIT_ASKPASS=${askpass}"]) {
-                        sh("GIT_TERMINAL_PROMPT=0 git -C \"\$WORKSPACE/aqa-tests\" push \"https://x-access-token@github.com/\$S4_REPO.git\" HEAD:refs/heads/\"\$S4_BRANCH\"")
+                        sh("GIT_TERMINAL_PROMPT=0 git -C \"\$WORKSPACE\" push \"https://x-access-token@github.com/\$S4_REPO.git\" HEAD:refs/heads/\"\$S4_BRANCH\"")
                     }
 
-                    def compareUrl = "https://github.com/${repo}/compare/master...${branchName}?expand=1"
+                    def compareUrl = "https://github.com/${repo}/compare/${baseBranch}...${branchName}?expand=1"
                     echo "Branch pushed successfully: ${branchName}"
                     echo "Create PR URL: ${compareUrl}"
                     currentBuild.description += "<br><a href='${compareUrl}'>Create PR: ${branchName}</a>"

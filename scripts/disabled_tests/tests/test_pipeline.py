@@ -714,6 +714,141 @@ class TestPublishing(unittest.TestCase):
 
 
 @requires_pipeline_tools
+class TestWorksOnlyInTheScmCheckout(unittest.TestCase):
+    """
+    The pipeline must do everything in the SCM checkout: no second clone, no
+    fetch or reset of anything, no aqa-tests sub-directory.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        ws = cls.ws = PipelineWorkspace(cls)
+        ws.add_problemlist(MAIN_PL, pl('t/Pass.java', 1, 'linux-x64'))
+        _closed(ws, 1)
+        cls.run_ = ws.run(params={'GITHUB_USER': 'octocat'})
+
+    def test_pipeline_completes(self):
+        self.assertIsNone(self.run_.failure)
+
+    def test_no_shell_step_clones_fetches_or_resets(self):
+        scripts = [s['script'] for s in self.run_.shell] + self.run_.pushes
+        self.assertTrue(scripts)
+        for script in scripts:
+            for forbidden in ('git clone', ' fetch', 'reset --hard'):
+                self.assertNotIn(forbidden, script)
+
+    def test_no_shell_step_uses_a_second_clone_directory(self):
+        for step in self.run_.shell:
+            self.assertNotIn('aqa-tests/', step['script'])
+        self.assertFalse((self.ws.ws / 'aqa-tests').exists())
+
+    def test_the_problemlist_edited_is_the_one_in_the_checkout(self):
+        self.assertNotIn('t/Pass.java', self.ws.read_problemlist(MAIN_PL))
+
+    def test_only_problemlist_files_are_committed(self):
+        files = self.ws._git('show', '--name-only', '--format=', 'HEAD').split()
+        self.assertEqual(files, [MAIN_PL])
+
+
+@requires_pipeline_tools
+class TestPushTargetComesFromTheScmCheckout(unittest.TestCase):
+    """The branch goes to the repository the job was checked out from."""
+
+    @classmethod
+    def setUpClass(cls):
+        def run(origin, params=None, env=None):
+            ws = PipelineWorkspace(cls)
+            ws.origin_url = origin
+            ws.add_problemlist(MAIN_PL, pl('t/Pass.java', 1, 'linux-x64'))
+            _closed(ws, 1)
+            return ws.run(params={'GITHUB_USER': 'octocat', **(params or {})}, env=env)
+
+        cls.https = run('https://github.com/adoptium/aqa-tests.git')
+        cls.fork = run('https://github.com/someone/aqa-tests-fork')
+        cls.ssh = run('git@github.com:someone/aqa-tests.git')
+        cls.ssh_url = run('ssh://git@github.com/someone/aqa-tests.git')
+        cls.with_creds = run('https://user:secret@github.com/someone/aqa-tests.git/')
+        cls.not_github = run('https://gitlab.example.com/someone/aqa-tests.git')
+        cls.no_origin = run('')
+        cls.release = run('https://github.com/someone/aqa-tests.git', env={'BRANCH_NAME': 'release'})
+        cls.pr_build = run('https://github.com/someone/aqa-tests.git',
+                           env={'BRANCH_NAME': 'PR-7', 'CHANGE_TARGET': 'main'})
+        cls.git_branch = run('https://github.com/someone/aqa-tests.git',
+                             env={'GIT_BRANCH': 'origin/feature/x'})
+
+    def test_https_origin(self):
+        self.assertEqual(self.https.env['S4_REPO'], 'adoptium/aqa-tests')
+        self.assertIn('https://github.com/adoptium/aqa-tests/compare/master...auto-unexclude-42',
+                      self.https.description)
+
+    def test_a_fork_is_pushed_to_the_fork(self):
+        self.assertEqual(self.fork.env['S4_REPO'], 'someone/aqa-tests-fork')
+        self.assertIn('https://github.com/someone/aqa-tests-fork/compare/', self.fork.description)
+
+    def test_scp_style_ssh_origin(self):
+        self.assertEqual(self.ssh.env['S4_REPO'], 'someone/aqa-tests')
+
+    def test_ssh_url_origin(self):
+        self.assertEqual(self.ssh_url.env['S4_REPO'], 'someone/aqa-tests')
+
+    def test_credentials_in_origin_are_dropped(self):
+        self.assertEqual(self.with_creds.env['S4_REPO'], 'someone/aqa-tests')
+        self.assertNotIn('secret', self.with_creds.description)
+        self.assertNotIn('secret', self.with_creds.pushes[0])
+        self.assertNotIn('secret', self.with_creds.echo_text)
+
+    def test_push_uses_the_token_free_url_of_the_derived_repo(self):
+        self.assertIn('https://x-access-token@github.com/$S4_REPO.git', self.fork.pushes[0])
+
+    def test_a_non_github_origin_is_not_pushed_to(self):
+        self.assertEqual(self.not_github.pushes, [])
+        self.assertEqual(self.not_github.build_result, 'UNSTABLE')
+        self.assertEqual(self.not_github.archived, ['unexclude-build-42.patch'])
+        self.assertIn('not a GitHub repository', self.not_github.description)
+
+    def test_no_origin_is_not_pushed_to(self):
+        self.assertEqual(self.no_origin.pushes, [])
+        self.assertEqual(self.no_origin.archived, ['unexclude-build-42.patch'])
+
+    def test_base_branch_defaults_to_master(self):
+        self.assertIn('compare/master...', self.https.description)
+
+    def test_base_branch_is_the_branch_the_job_runs_from(self):
+        self.assertIn('compare/release...auto-unexclude-42', self.release.description)
+
+    def test_a_pr_build_compares_against_its_target_branch(self):
+        self.assertIn('compare/main...auto-unexclude-42', self.pr_build.description)
+
+    def test_git_branch_loses_its_origin_prefix(self):
+        self.assertIn('compare/feature/x...auto-unexclude-42', self.git_branch.description)
+
+
+@requires_pipeline_tools
+class TestPatchFallback(unittest.TestCase):
+    """With no push, the patch is made from the SCM checkout and the steps say so."""
+
+    @classmethod
+    def setUpClass(cls):
+        ws = cls.ws = PipelineWorkspace(cls)
+        ws.origin_url = 'https://github.com/someone/aqa-tests.git'
+        ws.add_problemlist(MAIN_PL, pl('t/Pass.java', 1, 'linux-x64'))
+        _closed(ws, 1)
+        cls.run_ = ws.run(env={'BRANCH_NAME': 'release'})
+
+    def test_the_patch_is_written_in_the_workspace(self):
+        self.assertTrue((self.ws.ws / 'unexclude-build-42.patch').exists())
+
+    def test_manual_steps_name_the_scm_repository_and_branch(self):
+        steps = next(e for e in self.run_.echoes if e.startswith('Manual steps'))
+        self.assertIn('git clone https://github.com/someone/aqa-tests.git', steps)
+        self.assertIn('cd aqa-tests ', steps)
+        self.assertIn('origin/release', steps)
+
+    def test_the_patch_may_not_apply_warning_is_shown(self):
+        self.assertIn('may not apply cleanly', self.run_.echo_text)
+
+
+@requires_pipeline_tools
 class TestFixedJdksTokens(unittest.TestCase):
     """
     'Fixed. Action: Unexclude for JDK: 17,22+' must retest exactly the JDKs it covers:
