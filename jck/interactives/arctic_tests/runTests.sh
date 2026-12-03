@@ -138,6 +138,22 @@ EOF
 setupWindowsEnv() {
     echo "Setup Windows Environment"
 
+    # If session is interactive and not already on the physical console, redirect to console to prevent black screen and switch to local display adapter
+    powershell -NoProfile -Command '
+        $sessId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        $sessName = $env:SESSIONNAME
+        Write-Host "Current Windows Session: $sessName (ID: $sessId)"
+        if ($sessId -gt 0 -and $sessName -ne "Console") {
+            Write-Host "Redirecting session $sessId ($sessName) to physical console to enable active GUI rendering..."
+            try {
+                & "$env:SystemRoot\System32\tscon.exe" $sessId /dest:console
+            } catch {
+                Write-Host "Warning: Failed to execute tscon: $($_.Exception.Message)"
+            }
+        }
+    '
+    sleep 2
+
     # Point to specific system installed openjdk-21
     ARCTIC_JDK=$(cygpath -u "c:/openjdk/jdk-21/bin/java")
 }
