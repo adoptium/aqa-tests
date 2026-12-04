@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 from collections import defaultdict
 from concurrent import futures
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from common import models
 
@@ -307,17 +307,23 @@ class BugsOpenJdkHandler(BaseHandler):
     def can_handle(self, url: str) -> bool:
         return 'bugs.openjdk' in url
 
-    def _find_duplicate_target_key(self, resp_json: dict) -> Optional[str]:
+    def _find_duplicate_target_key(self, resp_json: dict, visited: Set[str]) -> Optional[str]:
         """
-        In Jira issuelinks, an inwardIssue with type 'Duplicate' indicates that
-        the current issue is a duplicate of that inward issue.
+        Find the issue that the current issue is a duplicate of.
+
+        The 'Duplicate' link type is labelled "duplicates" in both directions, so
+        the other end of a link may be an outwardIssue (the usual case: this issue
+        duplicates it) or an inwardIssue.  Both are considered, outward first.
+        Issues in `visited` (the chain followed so far) are skipped, which stops
+        circular chains and stops us following back to the issue we came from.
         """
-        for link in (resp_json.get('fields', {}).get('issuelinks') or []):
-            type_name = link.get('type', {}).get('name', '')
-            if type_name.lower() == 'duplicate':
-                inward = link.get('inwardIssue')
-                if inward and inward.get('key'):
-                    return inward.get('key')
+        for direction in ('outwardIssue', 'inwardIssue'):
+            for link in (resp_json.get('fields', {}).get('issuelinks') or []):
+                if link.get('type', {}).get('name', '').lower() != 'duplicate':
+                    continue
+                key = (link.get(direction) or {}).get('key')
+                if key and key not in visited:
+                    return key
         return None
 
     def _follow_duplicates(self, issue_key: str, resp_json: dict) -> Tuple[str, dict]:
@@ -334,8 +340,8 @@ class BugsOpenJdkHandler(BaseHandler):
             if resolution.lower() != 'duplicate':
                 break
 
-            target_key = self._find_duplicate_target_key(current_json)
-            if not target_key or target_key in visited:
+            target_key = self._find_duplicate_target_key(current_json, visited)
+            if not target_key:
                 break
 
             visited.add(target_key)

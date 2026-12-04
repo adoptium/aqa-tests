@@ -1,4 +1,4 @@
-﻿import json
+import json
 import os
 import threading
 import time
@@ -212,6 +212,168 @@ class Test(TestCase):
             status_enum, complex_status = handler.handle('https://bugs.openjdk.org/browse/JDK-1111111')
             self.assertEqual(status_enum, Status.CLOSED)
             self.assertIn("Action: investigate", complex_status)
+
+    def test_duplicate_issue_follows_outward_link(self):
+        # Link structure of the real JDK-8297274: the "Duplicate" link has an
+        # outwardIssue (the original), and the only inwardIssue belongs to an
+        # unrelated "Relates" link, which must not be followed.
+        handler = BugsOpenJdkHandler()
+
+        duplicate = {
+            'key': 'JDK-8297274',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': 'Duplicate'},
+                'issuelinks': [
+                    {
+                        'type': {'name': 'Duplicate'},
+                        'outwardIssue': {'key': 'JDK-8299424'}
+                    },
+                    {
+                        'type': {'name': 'Relates'},
+                        'inwardIssue': {'key': 'JDK-8289146'}
+                    }
+                ]
+            }
+        }
+        original = {
+            'key': 'JDK-8299424',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': "Won't Fix"},
+                'issuelinks': []
+            }
+        }
+
+        def mock_get_resp_json(url):
+            if 'JDK-8297274' in url:
+                return duplicate
+            elif 'JDK-8299424' in url:
+                return original
+            raise ValueError(f"Unexpected url {url}")
+
+        with patch.object(handler, 'get_resp_json', side_effect=mock_get_resp_json):
+            status_enum, complex_status = handler.handle('https://bugs.openjdk.org/browse/JDK-8297274')
+            self.assertEqual(status_enum, Status.CLOSED)
+            self.assertEqual(complex_status, "CLOSED: Won't Fix")
+
+    def test_duplicate_issue_chain_mixes_outward_and_inward_links(self):
+        handler = BugsOpenJdkHandler()
+
+        issue_a = {
+            'key': 'JDK-1111111',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': 'Duplicate'},
+                'issuelinks': [
+                    {'type': {'name': 'Duplicate'}, 'outwardIssue': {'key': 'JDK-2222222'}}
+                ]
+            }
+        }
+        # B lists A as an inwardIssue (the reverse end of A's link) and C as its original.
+        issue_b = {
+            'key': 'JDK-2222222',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': 'Duplicate'},
+                'issuelinks': [
+                    {'type': {'name': 'Duplicate'}, 'inwardIssue': {'key': 'JDK-1111111'}},
+                    {'type': {'name': 'Duplicate'}, 'inwardIssue': {'key': 'JDK-3333333'}}
+                ]
+            }
+        }
+        issue_c = {
+            'key': 'JDK-3333333',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': "Won't Fix"},
+                'issuelinks': []
+            }
+        }
+        issues = {'JDK-1111111': issue_a, 'JDK-2222222': issue_b, 'JDK-3333333': issue_c}
+
+        def mock_get_resp_json(url):
+            for key, issue in issues.items():
+                if key in url:
+                    return issue
+            raise ValueError(f"Unexpected url {url}")
+
+        with patch.object(handler, 'get_resp_json', side_effect=mock_get_resp_json):
+            status_enum, complex_status = handler.handle('https://bugs.openjdk.org/browse/JDK-1111111')
+            self.assertEqual(status_enum, Status.CLOSED)
+            self.assertEqual(complex_status, "CLOSED: Won't Fix")
+
+    def test_duplicate_issue_does_not_follow_link_back_to_chain(self):
+        # B's only duplicate link points back at A, which is already in the chain,
+        # so the chain ends at B instead of looping.
+        handler = BugsOpenJdkHandler()
+
+        issue_a = {
+            'key': 'JDK-1111111',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': 'Duplicate'},
+                'issuelinks': [
+                    {'type': {'name': 'Duplicate'}, 'outwardIssue': {'key': 'JDK-2222222'}}
+                ]
+            }
+        }
+        issue_b = {
+            'key': 'JDK-2222222',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': 'Duplicate'},
+                'issuelinks': [
+                    {'type': {'name': 'Duplicate'}, 'inwardIssue': {'key': 'JDK-1111111'}}
+                ]
+            }
+        }
+        issues = {'JDK-1111111': issue_a, 'JDK-2222222': issue_b}
+        fetched = []
+
+        def mock_get_resp_json(url):
+            fetched.append(url)
+            for key, issue in issues.items():
+                if key in url:
+                    return issue
+            raise ValueError(f"Unexpected url {url}")
+
+        with patch.object(handler, 'get_resp_json', side_effect=mock_get_resp_json):
+            status_enum, complex_status = handler.handle('https://bugs.openjdk.org/browse/JDK-1111111')
+            self.assertEqual(status_enum, Status.CLOSED)
+            self.assertIn("Action: investigate", complex_status)
+            self.assertEqual(len(fetched), 2)
+
+    def test_duplicate_links_ignored_when_resolution_is_not_duplicate(self):
+        # An issue closed as Fixed that others duplicate has Duplicate links, but
+        # it is not itself a duplicate, so none of them may be followed.
+        handler = BugsOpenJdkHandler()
+
+        original = {
+            'key': 'JDK-1111111',
+            'fields': {
+                'status': {'name': 'Closed'},
+                'resolution': {'name': "Won't Fix"},
+                'issuelinks': [
+                    {'type': {'name': 'Duplicate'}, 'inwardIssue': {'key': 'JDK-2222222'}},
+                    {'type': {'name': 'Duplicate'}, 'outwardIssue': {'key': 'JDK-3333333'}}
+                ]
+            }
+        }
+        fetched = []
+
+        def mock_get_resp_json(url):
+            fetched.append(url)
+            if 'JDK-1111111' in url:
+                return original
+            raise ValueError(f"Unexpected url {url}")
+
+        with patch.object(handler, 'get_resp_json', side_effect=mock_get_resp_json):
+            status_enum, complex_status = handler.handle('https://bugs.openjdk.org/browse/JDK-1111111')
+            self.assertEqual(status_enum, Status.CLOSED)
+            self.assertEqual(complex_status, "CLOSED: Won't Fix")
+            self.assertEqual(len(fetched), 1)
+
 
     # ------------------------------------------------------------------
     # Retry / rate-limit handling
