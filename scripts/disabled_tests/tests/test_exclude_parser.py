@@ -9,7 +9,7 @@ from unittest import TestCase
 
 from exclude_parser import transform_platform, parse_all_files, normalize_exclude_path
 
-# scripts/disabled_tests, the directory exclude_parser.py lives in.  The paths in
+# scripts/disabled_tests, the directory exclude_parser.py lives in. The paths in
 # EXCLUDE_FILE are relative to the directory the parser is run from, so the
 # fixtures use paths relative to the parent of that directory's tests/ folder.
 DISABLED_TESTS_DIR = Path(__file__).resolve().parent.parent

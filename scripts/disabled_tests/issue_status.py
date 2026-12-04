@@ -2,7 +2,7 @@
 issue_status.py  —  stdlib rewrite (no pip / no third-party deps)
 
 Drop-in replacement for scripts/disabled_tests/issue_status.py from
-adoptium/aqa-tests.  All third-party imports (requests, urllib3, lxml)
+adoptium/aqa-tests. All third-party imports (requests, urllib3, lxml)
 have been replaced with stdlib equivalents:
 
   requests.get / Session / HTTPAdapter(Retry)  →  urllib.request + manual retry
@@ -54,7 +54,7 @@ GITHUB_TOKEN_ENV = "AQA_ISSUE_TRACKER_GITHUB_TOKEN"
 
 return_code = 0
 
-# URLs abandoned because retries were exhausted (e.g. rate limiting).  These are
+# URLs abandoned because retries were exhausted (e.g. rate limiting). These are
 # reported as warnings and do not affect the exit code; see SkippedUrlException.
 skipped_urls: List[str] = []
 
@@ -114,7 +114,7 @@ def _retry_delay(attempt: int, resp_headers=None) -> float:
     Seconds to wait before retry number *attempt* (1-based).
 
     Prefers the server's own guidance: a numeric Retry-After header, or
-    X-RateLimit-Reset when X-RateLimit-Remaining is 0.  Otherwise falls back
+    X-RateLimit-Reset when X-RateLimit-Remaining is 0. Otherwise falls back
     to exponential backoff: _RETRY_BACKOFF * 2**(attempt-1).
     """
     if resp_headers:
@@ -142,7 +142,7 @@ def _fetch_with_retry(url: str,
       - urllib raises an HTTPError whose code is in _RETRY_STATUS_LIST, OR
       - An OSError / urllib.error.URLError is raised (network glitch).
 
-    The wait between attempts comes from _retry_delay().  If the next wait
+    The wait between attempts comes from _retry_delay(). If the next wait
     would push the total time slept for this URL past _RETRY_MAX_TOTAL_WAIT,
     or all _RETRY_TOTAL retries are used, RetryExhausted is raised.
     Raises FetchAborted if _STOP_EVENT is set.
@@ -185,7 +185,7 @@ class HandlerException(Exception):
 class SkippedUrlException(HandlerException):
     """
     The URL could not be checked because retries were exhausted (typically
-    rate limiting).  Unlike other handler errors this is non-fatal: the URL is
+    rate limiting). Unlike other handler errors this is non-fatal: the URL is
     left out of the output and the exit code is unaffected.
     """
 
@@ -313,7 +313,7 @@ class BugsOpenJdkHandler(BaseHandler):
 
         The 'Duplicate' link type is labelled "duplicates" in both directions, so
         the other end of a link may be an outwardIssue (the usual case: this issue
-        duplicates it) or an inwardIssue.  Both are considered, outward first.
+        duplicates it) or an inwardIssue. Both are considered, outward first.
         Issues in `visited` (the chain followed so far) are skipped, which stops
         circular chains and stops us following back to the issue we came from.
         """
@@ -619,7 +619,7 @@ def fetch_all_statuses(issues: List[models.Scheme], dispatcher: Dispatcher,
                 break
     finally:
         # Do not use "with": its exit would block until every in-flight worker
-        # finishes, including workers asleep in retry backoff.  Cancel queued
+        # finishes, including workers asleep in retry backoff. Cancel queued
         # work, wake sleeping workers, and return without waiting.
         _STOP_EVENT.set()
         for pending in future_to_url:

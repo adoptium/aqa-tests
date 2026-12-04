@@ -8,13 +8,13 @@ A PipelineWorkspace builds a throw-away Jenkins WORKSPACE:
                                         remove_exclusions.py, exclude_parser.py, common/)
         openjdk/excludes/...            ProblemList files supplied by the test
 
-The pipeline works only in this checkout; it must not clone anything.  The
+The pipeline works only in this checkout; it must not clone anything. The
 checkout has an "origin" remote (see origin_url), which is where the pipeline
-decides to push.  Pushes are recorded by the harness, never executed.
+decides to push. Pushes are recorded by the harness, never executed.
 
-The pipeline runs through pipeline_harness.groovy.  Jenkins steps are stubbed
+The pipeline runs through pipeline_harness.groovy. Jenkins steps are stubbed
 by the harness; the shell steps (exclude_parser.py, issue_status.py,
-remove_exclusions.py, git) really run.  Only the network is faked: issue tracker
+remove_exclusions.py, git) really run. Only the network is faked: issue tracker
 and raw.githubusercontent.com answers come from the test, and Grinder results
 come from the test.
 
@@ -178,7 +178,7 @@ class PipelineWorkspace:
         (self.ws / 'openjdk' / 'excludes' / 'alpine').mkdir(parents=True)
 
         # The pipeline reads per-platform Grinder settings from this file in the
-        # checkout.  A fixed fixture keeps tests independent of the real file's values.
+        # checkout. A fixed fixture keeps tests independent of the real file's values.
         self.set_platform_config(DEFAULT_PLATFORM_CONFIG)
 
     # -- building the scenario ------------------------------------------------

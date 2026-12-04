@@ -26,7 +26,7 @@ Fields:
 Processing overview
 -------------------
 All keys are first grouped by (jdk_label, full_test_path) to build a
-per-test passing set.  Then, for each unique (jdk_label, full_test_path,
+per-test passing set. Then, for each unique (jdk_label, full_test_path,
 exclude_file) combination, the relevant ProblemList file is opened and
 modified in one pass.
 
@@ -51,13 +51,13 @@ Comment-promotion rules (applied when an active line is deleted entirely)
 We look at all commented-out lines for the same test in the same file.
 For each comment line we check whether its platform tokens are all
 "covered" by the passing set (coverage is JDK-version-aware — see
-COVERAGE_MAP below).  A comment line is deleted if and only if ALL of
+COVERAGE_MAP below). A comment line is deleted if and only if ALL of
 its non-solaris tokens are covered.  solaris tokens are ignored.
 
 After deleting fully-covered comment lines:
   - If no comment lines remain: nothing to promote (deletion is complete).
   - If one or more comment lines remain: the LAST surviving comment line
-    is promoted to an active line.  Its platform list is the union of all
+    is promoted to an active line. Its platform list is the union of all
     surviving comment lines' platform lists, reduced by rules c/e/f.
     All other surviving comment lines are kept as comments (they are a
     log of platform-specific issues that have not yet been resolved).
@@ -137,7 +137,7 @@ def grinder_to_pl(grinder_platform: str) -> Optional[str]:
 
 def _alpine_coverage(jdk_version: int) -> Dict[str, FrozenSet[str]]:
     """
-    Coverage map for the files in openjdk/excludes/alpine.  Their tests only run
+    Coverage map for the files in openjdk/excludes/alpine. Their tests only run
     on Alpine, which Adoptium supports on x64 (all versions) and on aarch64 from
     JDK 21 (https://adoptium.net/en-GB/supported-platforms), so a broad token is
     covered by those platforms alone.
@@ -272,7 +272,7 @@ def token_covered_by_passing(token: str, passing: Set[str], coverage: Dict[str, 
 def comment_fully_covered(platform_col: str, passing: Set[str], coverage: Dict[str, FrozenSet[str]]) -> bool:
     """
     Return True if every platform token in platform_col that has a ProblemList
-    representation is covered by the passing set.  Platforms with no ProblemList
+    representation is covered by the passing set. Platforms with no ProblemList
     representation (solaris, z/OS) are ignored.
     """
     tokens = [t.strip().lower() for t in platform_col.split(',') if t.strip()]
@@ -363,7 +363,7 @@ def jdk_version_int(jdk_label: str) -> int:
 def resolve_files(jdk_label: str, exclude_file: str, workspace: Path) -> List[Path]:
     """
     Return the ProblemList file(s) to search for this jdk/exclude combination.
-    If exclude_file is set, use it directly.  Otherwise glob by JDK version.
+    If exclude_file is set, use it directly. Otherwise glob by JDK version.
     """
     if exclude_file:
         target = workspace / exclude_file
@@ -568,10 +568,10 @@ def process_file(
                 )
 
         if not active_line_deleted:
-            # Active line was partially rewritten.  Delete it and promote only
+            # Active line was partially rewritten. Delete it and promote only
             # if every remaining token is already covered by the union of
             # surviving comment platforms — i.e. the active line is now
-            # fully redundant.  If any token is unique to the active line,
+            # fully redundant. If any token is unique to the active line,
             # keep the active line as-is (covered comments were already removed).
             if surviving_positions:
                 surviving_pl_set = {
@@ -673,7 +673,7 @@ def main() -> None:
 
     # --- Group by (jdk_label, full_test_path, exclude_file) -------------------
     # The exclude file is part of the key because several ProblemList files can
-    # exclude the same test for the same JDK (main, alpine/, vendors/*).  Each
+    # exclude the same test for the same JDK (main, alpine/, vendors/*). Each
     # file's line is judged only on the results of the jobs that came from it.
     # Value: set of ProblemList-format platforms that passed
     PassingKey = Tuple[str, str, str]

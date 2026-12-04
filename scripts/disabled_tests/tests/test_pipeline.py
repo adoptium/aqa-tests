@@ -4,7 +4,7 @@ test_pipeline.py
 Tests that run the REAL buildenv/jenkins/retestClosedIssues.groovy.
 
 The pipeline script is loaded by pipeline_harness.groovy, which stubs only the
-Jenkins steps (stage, node, build, ...).  The shell steps really run, so these
+Jenkins steps (stage, node, build, ...). The shell steps really run, so these
 tests exercise, in one pass:
 
     exclude_parser.py -> issue_status.py -> (Groovy filtering, platform expansion,
@@ -290,7 +290,7 @@ class TestShuffleWithSeed(unittest.TestCase):
 class TestPipelineAvoidsSandboxedLibraryCalls(unittest.TestCase):
     """
     The Jenkins script sandbox blocks some library calls until an administrator
-    approves them.  The random selection must therefore not use them.
+    approves them. The random selection must therefore not use them.
     """
 
     def test_no_shuffle_or_random_library_calls(self):
@@ -1234,7 +1234,7 @@ class TestPatchFallback(unittest.TestCase):
 class TestFixedJdksTokens(unittest.TestCase):
     """
     'Fixed. Action: Unexclude for JDK: 17,22+' must retest exactly the JDKs it covers:
-    17 exactly, and 22 or later.  Driven through the real BugsOpenJdkHandler.
+    17 exactly, and 22 or later. Driven through the real BugsOpenJdkHandler.
     """
 
     BUG = 'https://bugs.openjdk.org/browse/JDK-8000100'

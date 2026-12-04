@@ -3,7 +3,7 @@
 // Runs the REAL buildenv/jenkins/retestClosedIssues.groovy outside Jenkins.
 //
 // Jenkins pipeline steps (stage, node, build, parallel, withCredentials, ...)
-// are replaced with small stubs.  Everything else is real:
+// are replaced with small stubs. Everything else is real:
 //   - the Groovy logic of every stage (filtering, platform expansion, target
 //     resolution, deduplication, job selection, result classification, summary)
 //   - every shell step, which runs under bash in the test workspace
@@ -142,7 +142,7 @@ stubs.sh = { Object arg ->
     }
 
     // git push is recorded exactly as written (so a test can see whether a token
-    // is in the command), never executed.  The credentials git would be given
+    // is in the command), never executed. The credentials git would be given
     // are recorded too: the GIT_ASKPASS helper must exist, be executable, hold no
     // secret itself, and print the token from its environment.
     if (script.contains(' push ')) {
@@ -173,7 +173,7 @@ stubs.sh = { Object arg ->
     return opts.returnStdout ? r.out : null
 }
 
-// build: stands in for the Grinder job.  Result comes from cfg.jobResults,
+// build: stands in for the Grinder job. Result comes from cfg.jobResults,
 // keyed "jdk<VER>|<PLATFORM>|<TEST PATH>"; anything else gets cfg.defaultJobResult.
 stubs.build = { Map a ->
     Map pm = [:]
@@ -191,7 +191,7 @@ def scriptText = new File(cfg.script.toString()).getText('UTF-8')
 def pipeline   = new GroovyShell(new Binding(stubs)).parse(scriptText, 'retestClosedIssues.groovy')
 
 // "call" mode: invoke individual functions of the pipeline script (stripTestSuffix,
-// resolveTarget, selectJobGroups, ...) without running the stages.  Defining the
+// resolveTarget, selectJobGroups, ...) without running the stages. Defining the
 // functions is all that parse() does; the stages only run on pipeline.run().
 //   cfg.calls = [[method: 'name', args: [...], existingContains: [...]], ...]
 if (cfg.calls != null) {

@@ -11,8 +11,8 @@
 // Stage 4: Push branch and generate URL to create a PR removing passing tests.
 //
 // The whole pipeline works inside the SCM checkout of this job ($WORKSPACE, from
-// "checkout scm").  It does not clone any other repository: the ProblemList files
-// it reads and edits, and the scripts it runs, are the ones in that checkout.  The
+// "checkout scm"). It does not clone any other repository: the ProblemList files
+// it reads and edits, and the scripts it runs, are the ones in that checkout. The
 // branch is pushed back to the repository the job was checked out from.
 // =============================================================================
 
@@ -42,10 +42,10 @@
 // The run fails in Stage 1 if that file is missing or cannot be parsed.
 //
 // Before a Grinder is launched, the Adoptium supported-platforms data is consulted
-// (fetched once, in Stage 1).  A test is not run on a platform where its JDK
+// (fetched once, in Stage 1). A test is not run on a platform where its JDK
 // version is not supported, or that the data has no category for; it is listed as
-// skipped in the PR description.  A JDK version that the data does not list is
-// treated like the highest one it lists for that platform.  The run fails in
+// skipped in the PR description. A JDK version that the data does not list is
+// treated like the highest one it lists for that platform. The run fails in
 // Stage 1 if the data cannot be fetched or understood.
 //
 // Entries from the openjdk/excludes/alpine ProblemList files run on the Alpine
@@ -76,8 +76,8 @@ Map<String, Closure> parallelJobs = [:]
 Map<String, String> platformLabels         = [:]   // -> LABEL_ADDITION
 Map<String, String> platformCloudProviders = [:]   // -> CLOUD_PROVIDER
 // Adoptium supported platforms, read once in Stage 1 and used in Stage 2.
-// Key: Adoptium category, e.g. "Linux (s390x)".  Value: JDK version -> supported
-// (true if any distro in the category supports it).  Empty if it could not be read.
+// Key: Adoptium category, e.g. "Linux (s390x)". Value: JDK version -> supported
+// (true if any distro in the category supports it). Empty if it could not be read.
 Map supportedPlatforms = [:]
 // Tests that were not run (not supported on the platform, or not found in the
 // OpenJDK repositories), found in Stage 2; appended to the Stage 4 PR body.
@@ -267,7 +267,7 @@ def loadSupportedPlatforms(String url) {
 }
 
 // Says whether jdkVersion is supported on a Grinder platform (x86-64_linux, ...)
-// according to supported (see loadSupportedPlatforms).  Returns
+// according to supported (see loadSupportedPlatforms). Returns
 //   [supported: boolean, category: Adoptium category ('' if none),
 //    version: the JDK version whose entry was used,
 //    listed: false if jdkVersion is not in the data,
@@ -276,7 +276,7 @@ def loadSupportedPlatforms(String url) {
 //            (x86-32_windows, solaris, z/OS, ...); 'not-in-data' if its category
 //            is not in the data].
 // A JDK version the data does not list uses the highest version it does list for
-// that category.  The Alpine platforms use the two Alpine Linux categories.
+// that category. The Alpine platforms use the two Alpine Linux categories.
 def checkJdkSupport(Map supported, String platform, String jdkVersion) {
     Map categories = [
         'x86-64_linux'   : 'Linux (x64)',
@@ -326,7 +326,7 @@ def checkJdkSupport(Map supported, String platform, String jdkVersion) {
 
 // Returns "owner/repo" for a GitHub remote URL, or '' if it is not a GitHub URL.
 // Handles https (with or without credentials), ssh (git@github.com:owner/repo.git)
-// and ssh:// forms, with or without the .git suffix.  Any credentials in the URL
+// and ssh:// forms, with or without the .git suffix. Any credentials in the URL
 // are dropped, so the result is safe to log.
 def githubRepoFromUrl(String remoteUrl) {
     def u = (remoteUrl ?: '').trim()
@@ -393,8 +393,8 @@ def resolveTarget(String testPath, String jdkVersion) {
 }
 
 // Returns the list in a pseudo-random order that depends only on seed (a different
-// seed gives a different order).  A Fisher-Yates shuffle driven by the Park-Miller
-// "minimal standard" generator (state * 48271 mod 2^31-1).  It is written out by
+// seed gives a different order). A Fisher-Yates shuffle driven by the Park-Miller
+// "minimal standard" generator (state * 48271 mod 2^31-1). It is written out by
 // hand, instead of calling Collections.shuffle or java.util.Random, because it then
 // uses only arithmetic and list indexing, which the Jenkins script sandbox allows
 // without approval; the library calls may need an administrator to whitelist them.
@@ -418,12 +418,12 @@ def shuffleWithSeed(List items, long seed) {
 }
 
 // Randomly choose which jobs to run when there are more than maxJobs, without
-// splitting a test's platforms.  Jobs are grouped by (JDK version, test), which is
-// how remove_exclusions.py builds a test's passing-platform set.  A broad exclusion
+// splitting a test's platforms. Jobs are grouped by (JDK version, test), which is
+// how remove_exclusions.py builds a test's passing-platform set. A broad exclusion
 // such as linux-all is only removed if every platform it covers passed, so running
-// only some of a group's platforms can never lead to an unexclusion.  Groups are
+// only some of a group's platforms can never lead to an unexclusion. Groups are
 // shuffled and added whole; a group that does not fit in the remaining capacity is
-// skipped (later, smaller groups may still fill the gap).  The order depends on seed,
+// skipped (later, smaller groups may still fill the gap). The order depends on seed,
 // which the caller sets from the build number: each build picks differently, so
 // repeated runs do not keep choosing the same tests.
 // Returns [selected: jobs, skipped: group keys that did not fit,
@@ -741,7 +741,7 @@ stage('Push unexclusion branch') {
     node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
         checkout scm
 
-        // Everything below runs in this SCM checkout.  The branch is pushed to the
+        // Everything below runs in this SCM checkout. The branch is pushed to the
         // repository it was checked out from, so work out which one that is.
         def originUrl = sh(script: 'git config --get remote.origin.url || true', returnStdout: true).trim()
         def repo        = githubRepoFromUrl(originUrl)
@@ -807,7 +807,7 @@ stage('Push unexclusion branch') {
             // users on the agent could read it with ps (and where git may copy it
             // into error messages or .git/config).  git asks GIT_ASKPASS for the
             // password instead; the helper prints $GH_TOKEN from its environment, so
-            // the helper file itself holds no secret.  The user name is not secret
+            // the helper file itself holds no secret. The user name is not secret
             // and is in the URL so that git only asks for the password.
             def askpass = "${env.WORKSPACE}/aqa-askpass.sh"
             env.S4_ASKPASS = askpass

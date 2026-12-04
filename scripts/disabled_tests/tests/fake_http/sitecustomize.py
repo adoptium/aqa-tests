@@ -2,7 +2,7 @@
 Fake network for the retestClosedIssues pipeline tests.
 
 Python imports sitecustomize automatically at start-up when this directory is on
-PYTHONPATH.  If FAKE_HTTP_FILE is set, urllib.request.urlopen is replaced so the
+PYTHONPATH. If FAKE_HTTP_FILE is set, urllib.request.urlopen is replaced so the
 real issue_status.py runs unmodified but never touches the network.
 
 FAKE_HTTP_FILE is a JSON object mapping a URL (query string ignored) to either
