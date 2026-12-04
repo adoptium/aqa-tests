@@ -107,7 +107,7 @@ class TestResolveTarget(unittest.TestCase):
             call('tools/T.java', '8', ['/langtools/test/']),
             call('a/T.java', '25', NOTHING),
             call('a/T.java', '25', ['jdk25u/master/test/jdk/']),
-            call('a/T.java', '25', ['openjdk/jdk25/master/test/hotspot/']),
+            call('a/T.java', '25', ['openjdk/jdk25/master/test/hotspot/jtreg/']),
             call('a/T.java', '21', ['/test/jdk/']),
         ]
         for version in ('all', '8+', 'valhalla'):
@@ -130,9 +130,9 @@ class TestResolveTarget(unittest.TestCase):
     def test_jdk11_plus_probes_six_urls_u_repo_first(self):
         base_u, base = 'openjdk/jdk25u/master', 'openjdk/jdk25/master'
         self.assertEqual([p.split('githubusercontent.com/')[1] for p in self.r['jdk25_none']['probes']], [
-            f'{base_u}/test/jdk/a/T.java', f'{base_u}/test/hotspot/a/T.java',
+            f'{base_u}/test/jdk/a/T.java', f'{base_u}/test/hotspot/jtreg/a/T.java',
             f'{base_u}/test/langtools/a/T.java',
-            f'{base}/test/jdk/a/T.java', f'{base}/test/hotspot/a/T.java',
+            f'{base}/test/jdk/a/T.java', f'{base}/test/hotspot/jtreg/a/T.java',
             f'{base}/test/langtools/a/T.java',
         ])
 

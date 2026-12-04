@@ -196,7 +196,7 @@ def resolveTarget(String testPath, String jdkVersion) {
         ["jdk${ver}u", "jdk${ver}"].each { repo ->
             def base = "https://github.com/openjdk/${repo}/blob/master"
             candidateList << [url: "${base}/test/jdk/${testPath}",       target: 'jdk_custom']
-            candidateList << [url: "${base}/test/hotspot/${testPath}",   target: 'hotspot_custom']
+            candidateList << [url: "${base}/test/hotspot/jtreg/${testPath}", target: 'hotspot_custom']
             candidateList << [url: "${base}/test/langtools/${testPath}", target: 'langtools_custom']
         }
     }
