@@ -199,13 +199,13 @@ fi
 JCK_MATERIAL="$JENKINS_HOME_DIR/jck_root/JCK${VERSION}-unzipped/JCK-runtime-${JCK_VERSION_NUMBER}"
 
 if [ $SPEC = "linux_ppc-64_le" ]; then
-    wget http://ci.adoptium.net/userContent/arctic-0.8.1-ppc64le.jar
+    wget https://ci.adoptium.net/userContent/arctic-0.8.1-ppc64le.jar
     mv arctic-0.8.1-ppc64le.jar ${LIB_DIR}/arctic.jar
 elif [ $SPEC = "linux_390-64" ]; then
-    wget http://ci.adoptium.net/userContent/arctic-0.8.1-s390x.jar
+    wget https://ci.adoptium.net/userContent/arctic-0.8.1-s390x.jar
     mv arctic-0.8.1-s390x.jar ${LIB_DIR}/arctic.jar
 else
-    wget http://ci.adoptium.net/userContent/arctic-0.8.1.jar
+    wget https://ci.adoptium.net/userContent/arctic-0.8.1.jar
     mv arctic-0.8.1.jar ${LIB_DIR}/arctic.jar
 fi
 
