@@ -7,20 +7,6 @@ printWindowsDisplayDebug() {
   powershell -NoProfile -Command '
     $ErrorActionPreference = "Continue"
 
-    # Attempt to redirect to physical console if running in an RDP or non-console session
-    try {
-      $sessId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-      $sessName = $env:SESSIONNAME
-      if ($sessId -gt 0 -and $sessName -ne "Console") {
-        Write-Host "Attempting to redirect session $sessId ($sessName) to physical console..."
-        $tsconOut = & "$env:SystemRoot\System32\tscon.exe" $sessId /dest:console 2>&1
-        Write-Host "tscon output: $tsconOut"
-        Start-Sleep -Seconds 2
-      }
-    } catch {
-      Write-Host "Error during session redirection: $($_.Exception.Message)"
-    }
-
     try {
       Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
       $screen = [System.Windows.Forms.Screen]::PrimaryScreen
