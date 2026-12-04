@@ -14,7 +14,6 @@
 
 set +e
 
-active_versions=("27" "25" "21" "17" "11" "default")
 SLEEP_TIME=5
 export LC_ALL=POSIX
 
@@ -302,6 +301,27 @@ sleep $SLEEP_TIME
 echo "Java under test: $TEST_JDK_HOME"
 # twm &
 TOP_DIR=$JENKINS_HOME_DIR/jck_run/arctic/$OSNAME/arctic_tests
+
+# Discover recording versions from the folders in TOP_DIR: numeric folders in reverse
+# numerical order, followed by the "default" folder. Any other folder is ignored.
+active_versions=()
+numeric_versions=()
+for d in "${TOP_DIR}"/*/; do
+  v=$(basename "$d")
+  if [[ "$v" =~ ^[0-9]+$ ]]; then
+    numeric_versions+=("$v")
+  fi
+done
+if [[ ${#numeric_versions[@]} -gt 0 ]]; then
+  while IFS= read -r v; do
+    active_versions+=("$v")
+  done < <(printf '%s\n' "${numeric_versions[@]}" | sort -rn)
+fi
+if [[ -d "${TOP_DIR}/default" ]]; then
+  active_versions+=("default")
+fi
+echo "Arctic recording versions: ${active_versions[*]}"
+
 echo "TEST_GROUP is $TEST_GROUP, OSNAME is $OSNAME, VERSION is $VERSION, STARTING_SCOPE is $STARTING_SCOPE"
 
 hasRunTests=false
