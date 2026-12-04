@@ -49,6 +49,48 @@ DEFAULT_PLATFORM_CONFIG = [{
 }]
 
 
+SUPPORTED_PLATFORMS_CATEGORIES = (
+    'Windows (x64)', 'Windows (aarch64)', 'Linux (x64)', 'Linux (ARM 64-bit)',
+    'Linux (ARM 32-bit Hard-Float)', 'Linux (PowerPC 64-bit Little Endian)',
+    'Linux (s390x)', 'Linux (riscv64)', 'Alpine Linux (x64)', 'Alpine Linux (ARM 64-bit)',
+    'macOS (x64)', 'macOS (Apple Silicon)', 'AIX (PowerPC 64-bit)',
+)
+SUPPORTED_PLATFORMS_VERSIONS = ('8', '11', '17', '21', '25', '27')
+
+
+def supported_platforms_data(unsupported=None, only=None) -> dict:
+    """
+    Data in the format of adoptium.net's supported-platforms.json.
+
+    By default every category supports every version, so tests that are not about
+    this check are not affected by it.
+      unsupported  {category: [versions]} that no distro supports, e.g.
+                   {'Linux (s390x)': ['8']}
+      only         {category: {version: [bool, ...]}} gives a category one distro per
+                   bool, to test distros that disagree; replaces the default for it
+    """
+    unsupported = unsupported or {}
+    only = only or {}
+    platforms = []
+    for category in SUPPORTED_PLATFORMS_CATEGORIES:
+        if category in only:
+            versions_per_distro = [
+                {v: {'supported': flags[i], 'docker': False} for v, flags in only[category].items()}
+                for i in range(len(next(iter(only[category].values()))))
+            ]
+        else:
+            versions_per_distro = [{
+                v: {'supported': v not in unsupported.get(category, ()), 'docker': False}
+                for v in SUPPORTED_PLATFORMS_VERSIONS
+            }]
+        platforms.append({
+            'category': category,
+            'distros': [{'name': f'distro {i}', 'versions': versions}
+                        for i, versions in enumerate(versions_per_distro)],
+        })
+    return {'platforms': platforms}
+
+
 def _skip_reason() -> Optional[str]:
     if sys.platform == 'win32':
         return 'pipeline tests need a POSIX shell (run them on Linux or in WSL)'
@@ -85,6 +127,7 @@ class PipelineRun:
         self.echoes = data['echoes']
         self.launched = data['launched']
         self.probes = data['probes']
+        self.platform_fetches = data['platformFetches']
         self.archived = data['archived']
         self.shell = data['shell']
         self.pushes = data['pushes']
@@ -117,6 +160,8 @@ class PipelineWorkspace:
             owner.addCleanup(shutil.rmtree, self.root, True)
         self.ws = self.root / 'ws'
         self.http: Dict[str, object] = {}
+        # What the Adoptium supported-platforms download returns; None = the download fails.
+        self.supported_platforms: Optional[object] = supported_platforms_data()
         self._committed = False
         # The remote the SCM checkout was cloned from; the pipeline pushes there.
         self.origin_url = 'https://github.com/adoptium/aqa-tests.git'
@@ -147,6 +192,10 @@ class PipelineWorkspace:
 
     def remove_platform_config(self) -> None:
         (self.ws / PLATFORM_CONFIG_PATH).unlink()
+
+    def set_supported_platforms(self, data) -> None:
+        """Set the supported-platforms download: a dict or str as the body, None to make it fail."""
+        self.supported_platforms = data
 
     def add_problemlist(self, rel_path: str, *lines: str) -> None:
         path = self.ws / rel_path
@@ -212,6 +261,10 @@ class PipelineWorkspace:
         self._apply_origin()
         http_file = self.root / 'fake_http.json'
         http_file.write_text(json.dumps(self.http), encoding='utf-8')
+        platforms_file = self.root / 'supported-platforms.json'
+        body = self.supported_platforms
+        platforms_file.write_text(body if isinstance(body, str) else json.dumps(body),
+                                  encoding='utf-8')
         self.http_log = self.root / 'fake_http_auth.log'
         self.http_log.write_text('', encoding='utf-8')
         cfg = {
@@ -227,6 +280,8 @@ class PipelineWorkspace:
             'jobResults': job_results or {},
             'defaultJobResult': default_result,
             'existingContains': existing_contains,
+            'supportedPlatformsFile': str(platforms_file),
+            'supportedPlatformsFail': self.supported_platforms is None,
             'pushFails': push_fails,
         }
         data = self._invoke(cfg)

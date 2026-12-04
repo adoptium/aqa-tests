@@ -41,6 +41,7 @@ from pipeline_support import (  # noqa: E402
     call_pipeline_functions,
     gh_issue_web_url,
     requires_pipeline_tools,
+    supported_platforms_data,
 )
 
 MAIN_PL = 'openjdk/excludes/ProblemList_openjdk21.txt'
@@ -421,7 +422,7 @@ class TestSameBasenameProblemLists(unittest.TestCase):
         self.assertEqual(len(self.run_.launched), 2)
         keys = sorted(self.run_.env['PASSING_KEYS'].splitlines())
         self.assertEqual(keys, sorted([
-            f'jdk21|x86-64_linux|t/Same.java|{self.ALPINE}',
+            f'jdk21|x86-64_alpine-linux|t/Same.java|{self.ALPINE}',
             f'jdk21|x86-64_linux|t/Same.java|{self.VENDOR}',
         ]))
 
@@ -483,8 +484,8 @@ class TestPlatformExpansionEndToEnd(unittest.TestCase):
         self.assertEqual(self.run_.platforms_for('t/Mixed.java'),
                          ['aarch64_mac', 'ppc64le_linux', 'x86-64_mac'])
 
-    def test_unknown_platform_passes_through_unchanged(self):
-        self.assertEqual(self.run_.platforms_for('t/Solaris.java'), ['sparcv9_solaris'])
+    def test_a_platform_without_a_supported_platforms_category_is_not_run(self):
+        self.assertEqual(self.run_.platforms_for('t/Solaris.java'), [])
 
     def test_windows_and_aix(self):
         self.assertEqual(self.run_.platforms_for('t/Windows.java'), ['aarch64_windows', 'x86-64_windows'])
@@ -593,6 +594,216 @@ class TestRealPlatformConfig(unittest.TestCase):
                          self.config['PLATFORM_ADDITIONAL_TEST_LABELS']['ppc64_aix'])
         self.assertEqual(by_test['t/Linux.java']['CLOUD_PROVIDER'],
                          self.config['PLATFORM_ADDITIONAL_TEST_PARAMS']['x86-64_linux']['CLOUD_PROVIDER'])
+
+
+@requires_pipeline_tools
+class TestSupportedPlatforms(unittest.TestCase):
+    """A test is not run where its JDK version is not supported (Adoptium supported platforms)."""
+
+    @classmethod
+    def setUpClass(cls):
+        ws = cls.ws = PipelineWorkspace(cls)
+        ws.set_supported_platforms(supported_platforms_data(
+            unsupported={
+                'Linux (s390x)': ['8', '11'],
+                'macOS (Apple Silicon)': ['8'],
+                'Windows (aarch64)': ['8', '11', '17', '25', '27'],
+            },
+            # Two distros that disagree about aarch64 Linux JDK 11: one is enough.
+            only={'Linux (ARM 64-bit)': {'8': [True, True], '11': [False, True],
+                                         '17': [True, True], '21': [True, True],
+                                         '25': [False, False]}},
+        ))
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk11.txt',
+                           pl('t/Eleven.java', 1, 'linux-all'))
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk8.txt',
+                           pl('t/Mac.java', 2, 'macosx-all'))
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk25.txt',
+                           pl('t/TwentyFive.java', 3, 'linux-aarch64,windows-all'))
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk26.txt',
+                           pl('t/TwentySix.java', 4, 'linux-x64,linux-s390x'))
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk21.txt',
+                           pl('t/Solaris.java', 5, 'solaris-sparcv9'))
+        _closed(ws, 1, 2, 3, 4, 5)
+        cls.run_ = ws.run(params={'GITHUB_USER': 'octocat'})
+        # The PR description is only produced when something is unexcluded (t/TwentySix.java).
+        cls.pr_body = '\n'.join(e for e in cls.run_.echoes if 'SUGGESTED PR DESCRIPTION' in e)
+
+    def test_pipeline_completes(self):
+        self.assertIsNone(self.run_.failure)
+        self.assertTrue(self.pr_body)
+
+    def test_unsupported_platform_is_not_run(self):
+        self.assertEqual(self.run_.platforms_for('t/Eleven.java'),
+                         ['aarch64_linux', 'ppc64le_linux', 'x86-64_linux'])
+
+    def test_supported_if_any_distro_supports_it(self):
+        self.assertIn('aarch64_linux', self.run_.platforms_for('t/Eleven.java'))
+
+    def test_a_platform_is_skipped_only_for_the_versions_it_lacks(self):
+        # JDK 8 is not supported on macOS (Apple Silicon), only on macOS (x64).
+        self.assertEqual(self.run_.platforms_for('t/Mac.java'), ['x86-64_mac'])
+
+    def test_unsupported_in_every_distro_is_skipped(self):
+        # aarch64 Linux 25 is false in both distros; windows-aarch64 has only 21.
+        self.assertEqual(self.run_.platforms_for('t/TwentyFive.java'), ['x86-64_windows'])
+
+    def test_a_jdk_missing_from_the_data_uses_the_highest_listed(self):
+        # JDK 26 is not in the data; the highest is 27, which s390x supports.
+        self.assertEqual(self.run_.platforms_for('t/TwentySix.java'), ['s390x_linux', 'x86-64_linux'])
+
+    def test_a_platform_without_a_category_is_skipped_with_a_message(self):
+        self.assertEqual(self.run_.platforms_for('t/Solaris.java'), [])
+        self.assertIn('Not run: t/Solaris.java (JDK 21) on sparcv9_solaris. '
+                      'sparcv9_solaris has no category in the supported platforms at '
+                      'https://adoptium.net/en-GB/supported-platforms, so it cannot be '
+                      'confirmed that JDK 21 is supported there.', self.pr_body)
+
+    def test_skipped_combinations_are_listed_with_a_message(self):
+        self.assertIn('Not run: t/Eleven.java (JDK 11) on s390x_linux', self.pr_body)
+        self.assertIn('JDK 11 is not supported on Linux (s390x)', self.pr_body)
+        self.assertIn('https://adoptium.net/en-GB/supported-platforms', self.pr_body)
+
+    def test_a_supported_combination_is_not_listed(self):
+        self.assertNotIn('t/Eleven.java (JDK 11) on x86-64_linux', self.pr_body)
+
+    def test_heading_does_not_say_not_found_in_upstream_repos(self):
+        self.assertIn('### Tests skipped', self.pr_body)
+        self.assertNotIn('not found in upstream OpenJDK repos', self.pr_body)
+
+    def test_the_data_is_fetched_once(self):
+        self.assertEqual(len(self.run_.platform_fetches), 1)
+        self.assertIn('adoptium/adoptium.net', self.run_.platform_fetches[0])
+
+
+@requires_pipeline_tools
+class TestSupportedPlatformsMissingJdkMessage(unittest.TestCase):
+    """The skip message says when the highest listed JDK version was used instead."""
+
+    def test_message_mentions_the_version_used(self):
+        ws = PipelineWorkspace(self)
+        ws.set_supported_platforms(supported_platforms_data(
+            unsupported={'Linux (s390x)': ['27']}))
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk30.txt',
+                           pl('t/Future.java', 1, 'linux-s390x'),
+                           pl('t/Passes.java', 2, 'linux-x64'))     # so a PR description is made
+        _closed(ws, 1, 2)
+        run = ws.run(params={'GITHUB_USER': 'octocat'})
+        self.assertEqual(run.platforms_for('t/Future.java'), [])
+        self.assertIn('JDK 30 is not listed there, so JDK 27, the highest listed, was used',
+                      run.echo_text)
+
+
+@requires_pipeline_tools
+class TestSupportedPlatformsUnavailable(unittest.TestCase):
+    """If the data cannot be fetched or understood, the run fails before anything is launched."""
+
+    def _run(self, data):
+        ws = PipelineWorkspace(self)
+        ws.set_supported_platforms(data)
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk11.txt',
+                           pl('t/Any.java', 1, 'linux-s390x'))
+        _closed(ws, 1)
+        return ws.run()
+
+    def test_failed_download_is_an_error(self):
+        run = self._run(None)
+        self.assertIn('Supported platforms check failed: cannot fetch', run.failure)
+        self.assertEqual(run.launched, [])
+
+    def test_unparseable_data_is_an_error(self):
+        run = self._run('{ not json')
+        self.assertIn('Supported platforms check failed: cannot understand the data', run.failure)
+        self.assertEqual(run.launched, [])
+
+    def test_data_without_platforms_is_an_error(self):
+        run = self._run({'platforms': []})
+        self.assertIn('Supported platforms check failed: no platforms in the data', run.failure)
+        self.assertEqual(run.launched, [])
+
+    def test_the_failure_happens_before_issue_tracker_calls(self):
+        ws = PipelineWorkspace(self)
+        ws.set_supported_platforms(None)
+        ws.add_problemlist('openjdk/excludes/ProblemList_openjdk11.txt',
+                           pl('t/Any.java', 1, 'linux-s390x'))
+        _closed(ws, 1)
+        run = ws.run()
+        self.assertTrue(run.failure)
+        self.assertEqual(ws.auth_headers_sent(), [])
+        self.assertEqual(run.probes, [])
+
+
+@requires_pipeline_tools
+class TestAlpine(unittest.TestCase):
+    """
+    Entries from openjdk/excludes/alpine run on the Alpine Grinder platforms and are
+    checked against the Alpine Linux categories of the supported platforms.
+    """
+
+    ALPINE_17 = 'openjdk/excludes/alpine/ProblemList_openjdk17.txt'
+    ALPINE_21 = 'openjdk/excludes/alpine/ProblemList_openjdk21.txt'
+
+    @classmethod
+    def setUpClass(cls):
+        ws = cls.ws = PipelineWorkspace(cls)
+        ws.set_supported_platforms(supported_platforms_data(
+            unsupported={'Alpine Linux (ARM 64-bit)': ['8', '11', '17'],
+                         'Linux (x64)': ['17']}))     # ordinary Linux is not what decides alpine
+        ws.add_problemlist(cls.ALPINE_17,
+                           pl('t/Old.java', 1, 'linux-all'),
+                           pl('t/Mac.java', 2, 'macosx-x64,linux-x64'),
+                           pl('t/S390.java', 3, 'linux-s390x'))
+        ws.add_problemlist(cls.ALPINE_21,
+                           pl('t/New.java', 4, 'linux-all'),
+                           pl('t/Generic.java', 5, 'generic-all'),
+                           pl('t/Aarch64.java', 6, 'linux-aarch64'))
+        ws.add_problemlist(MAIN_PL, pl('t/Main.java', 7, 'linux-x64'))
+        _closed(ws, 1, 2, 3, 4, 5, 6, 7)
+        cls.run_ = ws.run(params={'GITHUB_USER': 'octocat'})
+        cls.pr_body = '\n'.join(e for e in cls.run_.echoes if 'SUGGESTED PR DESCRIPTION' in e)
+
+    def test_pipeline_completes(self):
+        self.assertIsNone(self.run_.failure)
+        self.assertTrue(self.pr_body)
+
+    def test_alpine_entries_run_on_alpine_platforms(self):
+        self.assertEqual(self.run_.platforms_for('t/New.java'),
+                         ['aarch64_alpine-linux', 'x86-64_alpine-linux'])
+        self.assertEqual(self.run_.platforms_for('t/Aarch64.java'), ['aarch64_alpine-linux'])
+
+    def test_generic_all_in_an_alpine_file_is_the_two_alpine_platforms(self):
+        self.assertEqual(self.run_.platforms_for('t/Generic.java'),
+                         ['aarch64_alpine-linux', 'x86-64_alpine-linux'])
+
+    def test_main_entries_still_run_on_ordinary_linux(self):
+        self.assertEqual(self.run_.platforms_for('t/Main.java'), ['x86-64_linux'])
+
+    def test_alpine_support_comes_from_the_alpine_categories(self):
+        # JDK 17 is unsupported on Linux (x64) here but supported on Alpine (x64).
+        self.assertEqual(self.run_.platforms_for('t/Old.java'), ['x86-64_alpine-linux'])
+        self.assertIn('Not run: t/Old.java (JDK 17) on aarch64_alpine-linux. JDK 17 is not '
+                      'supported on Alpine Linux (ARM 64-bit)', self.pr_body)
+
+    def test_alpine_platform_is_the_grinder_platform_parameter(self):
+        for job in self.run_.launched:
+            if job['params']['CUSTOM_TARGET'] == 't/New.java':
+                self.assertIn(job['params']['PLATFORM'], ('x86-64_alpine-linux', 'aarch64_alpine-linux'))
+
+    def test_platforms_alpine_does_not_have_are_skipped_with_a_message(self):
+        self.assertEqual(self.run_.platforms_for('t/S390.java'), [])
+        self.assertIn('Not run: t/S390.java (JDK 17) on s390x_linux. It is excluded in an Alpine '
+                      'ProblemList file, and Alpine Linux is only available on x86-64 and aarch64.',
+                      self.pr_body)
+        self.assertEqual(self.run_.platforms_for('t/Mac.java'), ['x86-64_alpine-linux'])
+        self.assertIn('Not run: t/Mac.java (JDK 17) on x86-64_mac. It is excluded in an Alpine',
+                      self.pr_body)
+
+    def test_alpine_aarch64_that_the_data_does_not_support_does_not_block_unexclusion(self):
+        # Alpine aarch64 has no JDK 17, so linux-all is removed on alpine x64 alone.
+        self.assertNotIn('t/Old.java', self.ws.read_problemlist(self.ALPINE_17))
+
+    def test_alpine_linux_all_needs_both_alpine_platforms_from_jdk_21(self):
+        self.assertNotIn('t/New.java', self.ws.read_problemlist(self.ALPINE_21))
 
 
 @requires_pipeline_tools

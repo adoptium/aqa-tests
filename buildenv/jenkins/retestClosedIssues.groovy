@@ -40,10 +40,25 @@
 //   LABEL_ADDITION - from PLATFORM_ADDITIONAL_TEST_LABELS
 //   CLOUD_PROVIDER - from PLATFORM_ADDITIONAL_TEST_PARAMS
 // The run fails in Stage 1 if that file is missing or cannot be parsed.
+//
+// Before a Grinder is launched, the Adoptium supported-platforms data is consulted
+// (fetched once, in Stage 1).  A test is not run on a platform where its JDK
+// version is not supported, or that the data has no category for; it is listed as
+// skipped in the PR description.  A JDK version that the data does not list is
+// treated like the highest one it lists for that platform.  The run fails in
+// Stage 1 if the data cannot be fetched or understood.
+//
+// Entries from the openjdk/excludes/alpine ProblemList files run on the Alpine
+// Grinder platforms (x86-64_alpine-linux, aarch64_alpine-linux), and are checked
+// against the Alpine Linux categories of the data.
 // ---------------------------------------------------------------------------
 
 // Platform test settings (labels, cloud providers), relative to the checkout.
 def PLATFORM_TEST_CONFIG = 'buildenv/jenkins/config/temurin/default.json'
+
+// Adoptium supported platforms: the data (fetched once) and the page it is shown on.
+def SUPPORTED_PLATFORMS_DATA_URL = 'https://raw.githubusercontent.com/adoptium/adoptium.net/main/src/data/supported-platforms.json'
+def SUPPORTED_PLATFORMS_PAGE_URL = 'https://adoptium.net/en-GB/supported-platforms'
 
 def GRINDER_JOB  = params.GRINDER_JOB  ?: 'Grinder'
 def MAX_GRINDERS = (params.MAX_GRINDERS ?: '100').toInteger()
@@ -60,8 +75,13 @@ Map<String, Closure> parallelJobs = [:]
 // Key: platform in Grinder format, e.g. "ppc64_aix".
 Map<String, String> platformLabels         = [:]   // -> LABEL_ADDITION
 Map<String, String> platformCloudProviders = [:]   // -> CLOUD_PROVIDER
-// Errors from TARGET resolution (Stage 2); appended to the Stage 4 PR body.
-List<String> targetErrors = []
+// Adoptium supported platforms, read once in Stage 1 and used in Stage 2.
+// Key: Adoptium category, e.g. "Linux (s390x)".  Value: JDK version -> supported
+// (true if any distro in the category supports it).  Empty if it could not be read.
+Map supportedPlatforms = [:]
+// Tests that were not run (not supported on the platform, or not found in the
+// OpenJDK repositories), found in Stage 2; appended to the Stage 4 PR body.
+List<String> skippedTests = []
 
 // ---------------------------------------------------------------------------
 // Build the Stage 1 shell script at script level (outside any node/stage/
@@ -110,6 +130,9 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
         def platformTestConfig = loadPlatformTestConfig("${env.WORKSPACE}/${PLATFORM_TEST_CONFIG}")
         platformLabels.putAll(platformTestConfig.labels)
         platformCloudProviders.putAll(platformTestConfig.cloudProviders)
+
+        // Fetched once here; Stage 2 consults it for every test and platform.
+        supportedPlatforms.putAll(loadSupportedPlatforms(SUPPORTED_PLATFORMS_DATA_URL))
 
         env.S1_MAX_FIXED_ARG     = maxFixedFlag
         def aqaUser = params.AQA_GITHUB_USER ?: env.AQA_GITHUB_USER ?: ''
@@ -197,6 +220,104 @@ def loadPlatformTestConfig(String path) {
         }
     }
     return [labels: labels, cloudProviders: cloudProviders]
+}
+
+// Fetches the Adoptium supported-platforms data (once) and returns
+//   category -> (JDK version -> true if any distro in that category supports it).
+// It is an error if the data cannot be fetched or understood: without it the
+// pipeline cannot tell which tests are worth running.
+def loadSupportedPlatforms(String url) {
+    String text = ''
+    String problem = ''
+    try {
+        withEnv(["SPF_URL=${url}"]) {
+            text = sh(script: 'curl -sf --max-time 30 "$SPF_URL"', returnStdout: true)
+        }
+    } catch (Exception e) {
+        problem = "cannot fetch ${url}: ${e}"
+    }
+
+    Map result = [:]
+    if (!problem) {
+        try {
+            def parsed = readJSON(text: text)
+            parsed['platforms'].each { platform ->
+                Map byVersion = [:]
+                (platform['distros'] ?: []).each { distro ->
+                    distro['versions'].each { version, info ->
+                        if (version.toString().isInteger()) {
+                            int ver = version.toString().toInteger()
+                            byVersion[ver] = (byVersion[ver] ?: false) || (info['supported'] == true)
+                        }
+                    }
+                }
+                result[platform['category'].toString()] = byVersion
+            }
+        } catch (Exception e) {
+            problem = "cannot understand the data from ${url}: ${e}"
+        }
+    }
+    if (!problem && !result) {
+        problem = "no platforms in the data from ${url}"
+    }
+    if (problem) {
+        error("Supported platforms check failed: ${problem}")
+    }
+    return result
+}
+
+// Says whether jdkVersion is supported on a Grinder platform (x86-64_linux, ...)
+// according to supported (see loadSupportedPlatforms).  Returns
+//   [supported: boolean, category: Adoptium category ('' if none),
+//    version: the JDK version whose entry was used,
+//    listed: false if jdkVersion is not in the data,
+//    reason: '' if supported or the JDK is simply not supported there;
+//            'no-category' if the platform has no Adoptium category
+//            (x86-32_windows, solaris, z/OS, ...); 'not-in-data' if its category
+//            is not in the data].
+// A JDK version the data does not list uses the highest version it does list for
+// that category.  The Alpine platforms use the two Alpine Linux categories.
+def checkJdkSupport(Map supported, String platform, String jdkVersion) {
+    Map categories = [
+        'x86-64_linux'   : 'Linux (x64)',
+        'aarch64_linux'  : 'Linux (ARM 64-bit)',
+        'arm_linux'      : 'Linux (ARM 32-bit Hard-Float)',
+        'ppc64le_linux'  : 'Linux (PowerPC 64-bit Little Endian)',
+        's390x_linux'    : 'Linux (s390x)',
+        'riscv64_linux'  : 'Linux (riscv64)',
+        'x86-64_windows' : 'Windows (x64)',
+        'aarch64_windows': 'Windows (aarch64)',
+        'x86-64_mac'     : 'macOS (x64)',
+        'aarch64_mac'    : 'macOS (Apple Silicon)',
+        'ppc64_aix'      : 'AIX (PowerPC 64-bit)',
+        'x86-64_alpine-linux' : 'Alpine Linux (x64)',
+        'aarch64_alpine-linux': 'Alpine Linux (ARM 64-bit)',
+    ]
+    String category = categories[platform.toLowerCase()] ?: ''
+    if (!category) {
+        return [supported: false, category: '', version: jdkVersion, listed: false, reason: 'no-category']
+    }
+    Map byVersion = supported[category] ?: [:]
+    if (!byVersion) {
+        return [supported: false, category: category, version: jdkVersion, listed: false, reason: 'not-in-data']
+    }
+    if (!jdkVersion.isInteger()) {
+        // Not a number (e.g. valhalla): nothing to compare; target resolution reports it.
+        return [supported: true, category: category, version: jdkVersion, listed: true, reason: '']
+    }
+
+    int ver = jdkVersion.toInteger()
+    boolean listed = byVersion.containsKey(ver)
+    if (!listed) {
+        int highest = -1
+        byVersion.keySet().each { candidate ->
+            if (candidate > highest) {
+                highest = candidate
+            }
+        }
+        ver = highest
+    }
+    return [supported: byVersion[ver] == true, category: category, version: ver.toString(), listed: listed, reason: '']
 }
 
 // ============================================================================
@@ -367,14 +488,34 @@ stage('Launch Grinder jobs') {
                              'ppc64_aix'],
         ]
 
+        // Entries from the openjdk/excludes/alpine files run on Alpine, which has its
+        // own Grinder platforms (and only these two architectures).
+        def ALPINE_PLATFORM_MAP = [
+            'x86-64_linux'  : ['x86-64_alpine-linux'],
+            'aarch64_linux' : ['aarch64_alpine-linux'],
+            'all_linux'     : ['x86-64_alpine-linux', 'aarch64_alpine-linux'],
+            'all'           : ['x86-64_alpine-linux', 'aarch64_alpine-linux'],
+            'x86-64_alpine-linux' : ['x86-64_alpine-linux'],
+            'aarch64_alpine-linux': ['aarch64_alpine-linux'],
+        ]
+
         List expanded = []
+        Set notAlpineSeen = [] as Set
         candidates.each { entry ->
+            boolean alpine = (entry['EXCLUDE_FILE'] ?: '').toString().contains('/excludes/alpine/')
+            def platformMap = alpine ? ALPINE_PLATFORM_MAP : PLATFORM_MAP
             List concretePlatforms = []
             entry['PLATFORM'].toString().split(',').each { rawToken ->
                 def token = rawToken.trim().toLowerCase().replace(' ', '_')
-                def resolved = PLATFORM_MAP[token]
+                def resolved = platformMap[token]
                 if (resolved) {
                     concretePlatforms.addAll(resolved)
+                } else if (alpine) {
+                    def alpineTest = stripTestSuffix((entry['CUSTOM_TARGET'] ?: entry['TARGET']).toString())
+                    if (notAlpineSeen.add("${alpineTest}|${entry['JDK_VERSION']}|${token}")) {
+                        skippedTests << "Not run: ${alpineTest} (JDK ${entry['JDK_VERSION']}) on ${token}. It is excluded in an Alpine ProblemList file, and Alpine Linux is only available on x86-64 and aarch64."
+                        echo "Not an Alpine platform, skipped: ${alpineTest} (JDK ${entry['JDK_VERSION']}) on ${token}"
+                    }
                 } else {
                     concretePlatforms << token
                 }
@@ -389,11 +530,33 @@ stage('Launch Grinder jobs') {
         Map targetCache = [:]
         List resolved = []
 
+        Set notSupportedSeen = [] as Set
         expanded.each { entry ->
             def rawPath    = (entry['CUSTOM_TARGET'] ?: entry['TARGET']).toString()
             def cleanPath  = stripTestSuffix(rawPath)
             def jdkVersion = entry['JDK_VERSION'].toString()
             String cacheKey = "${cleanPath}|${jdkVersion}"
+
+            // Do not run a Grinder where this JDK version is not supported, or where
+            // the supported-platforms data cannot say.
+            def support = checkJdkSupport(supportedPlatforms, entry['PLATFORM'].toString(), jdkVersion)
+            if (!support.supported) {
+                String notSupportedKey = "${cleanPath}|${jdkVersion}|${entry['PLATFORM']}"
+                if (notSupportedSeen.add(notSupportedKey)) {
+                    String why
+                    if (support.reason == 'no-category') {
+                        why = "${entry['PLATFORM']} has no category in the supported platforms at ${SUPPORTED_PLATFORMS_PAGE_URL}, so it cannot be confirmed that JDK ${jdkVersion} is supported there"
+                    } else if (support.reason == 'not-in-data') {
+                        why = "the supported platforms at ${SUPPORTED_PLATFORMS_PAGE_URL} have no JDK versions for ${support.category}, so it cannot be confirmed that JDK ${jdkVersion} is supported there"
+                    } else {
+                        String versionNote = support.listed ? '' : " (JDK ${jdkVersion} is not listed there, so JDK ${support.version}, the highest listed, was used)"
+                        why = "JDK ${jdkVersion} is not supported on ${support.category} according to ${SUPPORTED_PLATFORMS_PAGE_URL}${versionNote}"
+                    }
+                    skippedTests << "Not run: ${cleanPath} (JDK ${jdkVersion}) on ${entry['PLATFORM']}. ${why}."
+                    echo "Not supported, skipped: ${cleanPath} (JDK ${jdkVersion}) on ${entry['PLATFORM']}"
+                }
+                return
+            }
 
             if (!targetCache.containsKey(cacheKey)) {
                 targetCache[cacheKey] = resolveTarget(cleanPath, jdkVersion)
@@ -403,7 +566,7 @@ stage('Launch Grinder jobs') {
             if (!result.target) {
                 if (result.target == null) {
                     targetCache[cacheKey] = [target: '', url: '']
-                    targetErrors << "Could not locate test file for ${cleanPath} (JDK ${jdkVersion}) in any known OpenJDK repository location. This test was not retested."
+                    skippedTests << "Could not locate test file for ${cleanPath} (JDK ${jdkVersion}) in any known OpenJDK repository location. This test was not retested."
                     echo "TARGET resolution failed: ${cleanPath} (JDK ${jdkVersion})"
                 }
                 return
@@ -415,7 +578,7 @@ stage('Launch Grinder jobs') {
             resolved << record
         }
 
-        echo "TARGET resolution complete: ${resolved.size()} record(s) ready (${targetErrors.size()} test(s) skipped)."
+        echo "TARGET resolution complete: ${resolved.size()} record(s) ready (${skippedTests.size()} test(s) skipped)."
         expanded = resolved
 
         Map dedupMap = [:]
@@ -594,10 +757,10 @@ stage('Push unexclusion branch') {
         writeFile(file: "${env.WORKSPACE}/commit_message.txt", text: commitMsg)
 
         def skipSection = ''
-        if (targetErrors) {
-            skipSection = '\n\n### Tests skipped - not found in upstream OpenJDK repos\n\n' +
-                targetErrors.collect { '- ' + it }.join('\n') +
-                '\n\nThese tests could not be confirmed in any known repository location. Manual follow-up is recommended.'
+        if (skippedTests) {
+            skipSection = '\n\n### Tests skipped\n\n' +
+                skippedTests.collect { '- ' + it }.join('\n') +
+                '\n\nThese tests were not retested. Manual follow-up is recommended.'
         }
         def prBody = "This PR was auto-generated by the retestClosedIssues Jenkins job (build #${env.BUILD_NUMBER}).\n\n${summaryText}${skipSection}\n\nPlease review the diff before merging."
 

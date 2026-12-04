@@ -99,6 +99,10 @@ GRINDER_TO_PROBLEMLIST: Dict[str, Optional[str]] = {
     'ppc64le_linux'  : 'linux-ppc64le',
     'x86-64_linux'   : 'linux-x64',
     'aarch64_linux'  : 'linux-aarch64',
+    # Alpine Grinders only run tests excluded in openjdk/excludes/alpine, whose
+    # ProblemList files use the ordinary linux-x64 / linux-aarch64 tokens.
+    'x86-64_alpine-linux' : 'linux-x64',
+    'aarch64_alpine-linux': 'linux-aarch64',
     'arm_linux'      : 'linux-arm',
     'riscv64_linux'  : 'linux-riscv64',
     'x86-64_windows' : 'windows-x64',
@@ -131,13 +135,32 @@ def grinder_to_pl(grinder_platform: str) -> Optional[str]:
 # remove a broad token, keyed by JDK major version range.
 # ---------------------------------------------------------------------------
 
-def _coverage(jdk_version: int) -> Dict[str, FrozenSet[str]]:
+def _alpine_coverage(jdk_version: int) -> Dict[str, FrozenSet[str]]:
+    """
+    Coverage map for the files in openjdk/excludes/alpine.  Their tests only run
+    on Alpine, which Adoptium supports on x64 (all versions) and on aarch64 from
+    JDK 21 (https://adoptium.net/en-GB/supported-platforms), so a broad token is
+    covered by those platforms alone.
+    """
+    required = {'linux-x64'}
+    if jdk_version >= 21:
+        required.add('linux-aarch64')
+    return {
+        'linux-all':   frozenset(required),
+        'generic-all': frozenset(required),
+    }
+
+
+def _coverage(jdk_version: int, alpine: bool = False) -> Dict[str, FrozenSet[str]]:
     """
     Return the broad-token coverage map for the given JDK major version.
     Each key is a broad ProblemList platform token; each value is the
     frozenset of concrete ProblemList platforms that must ALL appear in
-    the passing set before that token can be removed.
+    the passing set before that token can be removed.  alpine selects the map
+    for the files in openjdk/excludes/alpine.
     """
+    if alpine:
+        return _alpine_coverage(jdk_version)
     # All tokens are ProblemList format 1 (e.g. linux-x64, macosx-aarch64).
     # linux-arm and linux-riscv64 are deliberately NOT required for linux-all:
     # they are not retested by the retestClosedIssues pipeline (its all_linux
@@ -443,7 +466,7 @@ def process_file(
     with open(file_path, 'r', encoding='utf-8') as fh:
         lines = fh.readlines()
 
-    coverage = _coverage(jdk_ver)
+    coverage = _coverage(jdk_ver, alpine=(file_path.parent.name == 'alpine'))
     kept = list(lines)   # we'll mutate this in place
     modified = 0
 

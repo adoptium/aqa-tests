@@ -158,7 +158,7 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)')
 The agent must have:
 - **Python 3.9+** (3.11 recommended — matches the CI workflow)
 - **git**
-- **curl** (TARGET resolution probes)
+- **curl** (TARGET resolution probes, and the supported-platforms download)
 - **jq** (Stage 1 flattens the parser's JSON arrays with it)
 
 pip is **not** required.  If your agents use a different label expression, update all
@@ -172,17 +172,30 @@ the `node()` calls in `retestClosedIssues.groovy`.
    `alpine/`, and the `vendors/<JDK_IMPL>/` directory if it exists), runs
    `exclude_parser.py`, then `issue_status.py`.  The parser records the file each
    exclusion came from as `EXCLUDE_FILE`.  Only closed issues for hotspot are kept.
-   Entries are dropped if the issue is not fixed in that JDK version.
+   Entries are dropped if the issue is not fixed in that JDK version.  It also
+   downloads the Adoptium supported-platforms data
+   (`adoptium/adoptium.net`, `src/data/supported-platforms.json`), once.  The run
+   fails if the data can't be downloaded or understood.
 2. **Launch Grinder jobs.**  Expands platform tokens (`linux-all` and so on) into
-   concrete platforms, resolves each test's `TARGET` against the OpenJDK repos
-   (tests it can't find are skipped and listed in the PR description), de-duplicates
-   by JDK, platform, test and exclude file, applies `MAX_GRINDERS`, and runs Grinder.
+   concrete platforms.  Entries from the `alpine/` files run on the Alpine Grinder
+   platforms, `x86-64_alpine-linux` and `aarch64_alpine-linux`; any other platform
+   they name (macOS, s390x and so on) is skipped.  A test is not run on a platform
+   whose Adoptium category does not support its JDK version (a category supports a
+   version if any of its distros does; a JDK version missing from the data is
+   treated like the highest one listed for that category; the Alpine platforms use
+   the two Alpine Linux categories).  A platform with no category (Solaris, z/OS,
+   x86-32 Windows) is skipped too, because support can't be confirmed.  The
+   pipeline then resolves each test's `TARGET` against the OpenJDK repos.  Tests
+   that were skipped, for any of these reasons or because the test can't be found,
+   are listed in the PR description.  It de-duplicates by JDK, platform, test and
+   exclude file, applies `MAX_GRINDERS`, and runs Grinder.
    Each job's result is recorded as `PASS`, `FAIL`, `ABORTED` (e.g. timed out) or
    `ERROR`.
 3. **Summarise results.**  Prints, per JDK version, how many tests passed out of those
    retested, plus the number aborted.
 4. **Push unexclusion branch.**  Runs `remove_exclusions.py` on the passing results.
-   Each exclude file is judged only on the jobs that came from it.  If anything
+   Each exclude file is judged only on the jobs that came from it; for the `alpine/`
+   files, `linux-all` needs only Alpine x64, plus Alpine aarch64 from JDK 21.  If anything
    changed, it commits and pushes branch `auto-unexclude-<build>` to the repository
    the SCM checkout came from (its `origin`, which must be on github.com) and prints a
    compare URL for creating the PR.  The compare URL's base branch is the branch the
@@ -259,7 +272,7 @@ python3 -m unittest -v \
 - Shell steps run for real under bash, in a temporary workspace that is itself a git
   repo (the "SCM checkout"), with a fake `origin`.  The tests check that nothing is
   cloned, fetched or reset, and that the push and compare URLs come from `origin`.
-- `curl` probes, GitHub issue lookups and Grinder results are faked.
+- `curl` probes, the supported-platforms download, GitHub issue lookups and Grinder results are faked.
 - `git push` is recorded exactly as written, and never executed.  The tests check
   that the token is in neither the command nor the URL, and that the `GIT_ASKPASS`
   helper prints it from the environment, holds no secret itself, and is removed.

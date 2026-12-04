@@ -11,9 +11,10 @@
 //     remove_exclusions.py and real git commands, except git push, which is
 //     only recorded)
 //
-// Only the network is faked: curl probes are answered from the config, Grinder
-// jobs return the results given in the config, and issue and bug tracker
-// requests made by issue_status.py are answered by a fake urlopen.
+// Only the network is faked: curl probes are answered from the config, the
+// Adoptium supported-platforms download is answered with a file named in the
+// config, Grinder jobs return the results given in the config, and issue and bug
+// tracker requests made by issue_status.py are answered by a fake urlopen.
 //
 // Compatible with Groovy 2.4 and later.
 
@@ -35,6 +36,7 @@ List launched   = []
 List probes     = []
 List archived   = []
 List shellLog   = []
+List platformFetches = []
 List pushes     = []
 List pushEnv    = []
 Map  env        = new LinkedHashMap()
@@ -107,7 +109,8 @@ stubs.withEnv = { List kv, Closure body ->
 }
 
 stubs.readJSON = { Map a ->
-    return new JsonSlurperClassic().parseText(new File(a.file.toString()).getText('UTF-8'))
+    String text = a.containsKey('text') ? a.text.toString() : new File(a.file.toString()).getText('UTF-8')
+    return new JsonSlurperClassic().parseText(text)
 }
 stubs.writeFile = { Map a ->
     new File(a.file.toString()).setText(a.text.toString(), 'UTF-8')
@@ -119,6 +122,16 @@ stubs.archiveArtifacts = { Map a -> archived << a.artifacts.toString() }
 stubs.sh = { Object arg ->
     Map opts = (arg instanceof Map) ? arg : [script: arg.toString()]
     String script = opts.script.toString()
+
+    // The Adoptium supported-platforms download: answered from cfg.supportedPlatformsFile
+    // (cfg.supportedPlatformsFail makes it fail, like curl -f on an HTTP error).
+    if (script.contains('curl ') && env.get('SPF_URL')) {
+        platformFetches << env.get('SPF_URL').toString()
+        if (cfg.supportedPlatformsFail) {
+            throw new RuntimeException('simulated failure fetching the supported platforms')
+        }
+        return new File(cfg.supportedPlatformsFile.toString()).getText('UTF-8')
+    }
 
     if (script.contains('curl ') && env.get('GFE_URL')) {
         String url = env.get('GFE_URL').toString()
@@ -206,6 +219,7 @@ def result = [
     echoes  : echoes,
     launched: launched,
     probes  : probes,
+    platformFetches: platformFetches,
     archived: archived,
     pushes  : pushes,
     pushEnv : pushEnv,

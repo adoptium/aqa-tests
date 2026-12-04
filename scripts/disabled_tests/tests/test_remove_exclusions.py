@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import remove_exclusions
 from remove_exclusions import (
     RecordKey,
+    _alpine_coverage,
     _coverage,
     assert_valid_problemlist_line,
     comment_fully_covered,
@@ -80,6 +81,8 @@ class TestGrinderToProblemlist(unittest.TestCase):
             ('x86-64_mac',      'macosx-x64'),
             ('aarch64_mac',     'macosx-aarch64'),
             ('ppc64_aix',       'aix-ppc64'),
+            ('x86-64_alpine-linux',  'linux-x64'),
+            ('aarch64_alpine-linux', 'linux-aarch64'),
         ]
         for grinder, expected in cases:
             with self.subTest(grinder=grinder):
@@ -749,6 +752,40 @@ class TestResolveFilesFallback(unittest.TestCase):
         explicit = 'openjdk/excludes/ProblemList_openjdk21-openj9.txt'
         result = resolve_files('jdk21', explicit, self.ws)
         self.assertEqual(result, [self.ws / explicit])
+
+class TestAlpineCoverage(unittest.TestCase):
+    """Files in openjdk/excludes/alpine only need the Alpine platforms to pass."""
+
+    def _process(self, content, passing, jdk, directory='alpine'):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / directory / 'ProblemList_openjdk.txt'
+            f.parent.mkdir()
+            f.write_text(content, encoding='utf-8')
+            process_file(f, 'Foo.java', passing, jdk)
+            return f.read_text(encoding='utf-8')
+
+    LINE = 'Foo.java https://example.com/1 linux-all\n'
+
+    def test_linux_all_needs_only_x64_and_aarch64_from_jdk_21(self):
+        self.assertEqual(_alpine_coverage(21)['linux-all'], frozenset({'linux-x64', 'linux-aarch64'}))
+        self.assertEqual(_alpine_coverage(25)['generic-all'], frozenset({'linux-x64', 'linux-aarch64'}))
+
+    def test_before_jdk_21_only_x64_is_needed(self):
+        self.assertEqual(_alpine_coverage(17)['linux-all'], frozenset({'linux-x64'}))
+
+    def test_linux_all_is_removed_when_both_alpine_platforms_pass(self):
+        self.assertEqual(self._process(self.LINE, {'linux-x64', 'linux-aarch64'}, 21), '')
+
+    def test_linux_all_is_removed_before_jdk_21_on_x64_alone(self):
+        self.assertEqual(self._process(self.LINE, {'linux-x64'}, 17), '')
+
+    def test_linux_all_is_kept_when_alpine_aarch64_did_not_pass(self):
+        self.assertEqual(self._process(self.LINE, {'linux-x64'}, 21), self.LINE)
+
+    def test_the_main_directory_still_needs_all_four_linux_platforms(self):
+        self.assertEqual(self._process(self.LINE, {'linux-x64', 'linux-aarch64'}, 21, directory='excludes'),
+                         self.LINE)
+
 
 class TestMainGroupsByExcludeFile(unittest.TestCase):
     """The same test excluded in several ProblemLists is judged per file."""
