@@ -24,6 +24,7 @@ Run with:
     python3 -m unittest discover -s scripts/disabled_tests/tests -p 'test_pipeline*.py'
 """
 
+import json
 import re
 import sys
 import unittest
@@ -34,6 +35,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pipeline_support import (  # noqa: E402
     PIPELINE_SCRIPT,
+    PLATFORM_CONFIG_PATH,
+    REPO_ROOT,
     PipelineWorkspace,
     call_pipeline_functions,
     gh_issue_web_url,
@@ -489,6 +492,107 @@ class TestPlatformExpansionEndToEnd(unittest.TestCase):
 
     def test_a_platform_the_remover_does_not_know_never_blocks_the_run(self):
         self.assertIsNone(self.run_.failure)
+
+
+@requires_pipeline_tools
+class TestPlatformLabelsAndCloudProvider(unittest.TestCase):
+    """LABEL_ADDITION and CLOUD_PROVIDER come from default.json, per platform."""
+
+    @classmethod
+    def setUpClass(cls):
+        ws = PipelineWorkspace(cls)
+        ws.add_problemlist(
+            MAIN_PL,
+            pl('t/Aix.java', 1, 'aix-all'),             # label only
+            pl('t/Linux.java', 2, 'linux-x64'),         # cloud provider only
+            pl('t/Unlisted.java', 3, 'linux-aarch64'),  # in neither section
+        )
+        _closed(ws, 1, 2, 3)
+        cls.run_ = ws.run()
+
+    def _params(self, test):
+        return next(j['params'] for j in self.run_.launched if j['params']['CUSTOM_TARGET'] == test)
+
+    def test_platform_with_a_label_gets_label_addition(self):
+        self.assertEqual(self._params('t/Aix.java')['LABEL_ADDITION'], 'sw.os.aix.test')
+
+    def test_platform_with_a_cloud_provider_gets_it(self):
+        self.assertEqual(self._params('t/Linux.java')['CLOUD_PROVIDER'], 'azure')
+
+    def test_only_listed_settings_are_passed(self):
+        self.assertNotIn('CLOUD_PROVIDER', self._params('t/Aix.java'))
+        self.assertNotIn('LABEL_ADDITION', self._params('t/Linux.java'))
+
+    def test_unlisted_platform_gets_neither(self):
+        params = self._params('t/Unlisted.java')
+        self.assertNotIn('LABEL_ADDITION', params)
+        self.assertNotIn('CLOUD_PROVIDER', params)
+
+    def test_label_is_never_set(self):
+        for job in self.run_.launched:
+            self.assertNotIn('LABEL', job['params'])
+
+
+@requires_pipeline_tools
+class TestPlatformConfigErrors(unittest.TestCase):
+    """A missing or unparseable default.json stops the run before anything is launched."""
+
+    def _run(self, config=None, remove=False):
+        ws = PipelineWorkspace(self)
+        ws.add_problemlist(MAIN_PL, pl('t/Any.java', 1, 'linux-x64'))
+        _closed(ws, 1)
+        if remove:
+            ws.remove_platform_config()
+        else:
+            ws.set_platform_config(config)
+        return ws.run()
+
+    def test_missing_file_is_an_error(self):
+        run = self._run(remove=True)
+        self.assertIn('Platform test config not found', run.failure)
+        self.assertIn(PLATFORM_CONFIG_PATH, run.failure)
+        self.assertEqual(run.launched, [])
+
+    def test_invalid_json_is_an_error(self):
+        run = self._run('{ this is not json')
+        self.assertIn('Cannot parse platform test config', run.failure)
+        self.assertEqual(run.launched, [])
+
+    def test_wrong_top_level_type_is_an_error(self):
+        run = self._run({'PLATFORM_ADDITIONAL_TEST_LABELS': {}})
+        self.assertIn('must be a non-empty JSON array', run.failure)
+        self.assertEqual(run.launched, [])
+
+    def test_empty_array_is_an_error(self):
+        run = self._run([])
+        self.assertIn('must be a non-empty JSON array', run.failure)
+
+
+@requires_pipeline_tools
+class TestRealPlatformConfig(unittest.TestCase):
+    """The default.json in this repository is accepted and its values are passed on."""
+
+    @classmethod
+    def setUpClass(cls):
+        text = (REPO_ROOT / PLATFORM_CONFIG_PATH).read_text(encoding='utf-8')
+        cls.config = json.loads(text)[0]
+        ws = PipelineWorkspace(cls)
+        ws.set_platform_config(text)
+        ws.add_problemlist(MAIN_PL,
+                           pl('t/Aix.java', 1, 'aix-all'),
+                           pl('t/Linux.java', 2, 'linux-x64'))
+        _closed(ws, 1, 2)
+        cls.run_ = ws.run()
+
+    def test_run_completes(self):
+        self.assertIsNone(self.run_.failure)
+
+    def test_values_come_from_the_file(self):
+        by_test = {j['params']['CUSTOM_TARGET']: j['params'] for j in self.run_.launched}
+        self.assertEqual(by_test['t/Aix.java']['LABEL_ADDITION'],
+                         self.config['PLATFORM_ADDITIONAL_TEST_LABELS']['ppc64_aix'])
+        self.assertEqual(by_test['t/Linux.java']['CLOUD_PROVIDER'],
+                         self.config['PLATFORM_ADDITIONAL_TEST_PARAMS']['x86-64_linux']['CLOUD_PROVIDER'])
 
 
 @requires_pipeline_tools

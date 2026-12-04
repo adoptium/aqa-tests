@@ -39,6 +39,15 @@ FAKE_HTTP_DIR = TESTS_DIR / 'fake_http'
 
 _REQUIRED_TOOLS = ('groovy', 'bash', 'jq', 'git', 'python3')
 
+PLATFORM_CONFIG_PATH = 'buildenv/jenkins/config/temurin/default.json'
+DEFAULT_PLATFORM_CONFIG = [{
+    'PLATFORM_ADDITIONAL_TEST_LABELS': {'ppc64_aix': 'sw.os.aix.test'},
+    'PLATFORM_ADDITIONAL_TEST_PARAMS': {
+        'x86-64_linux': {'CLOUD_PROVIDER': 'azure'},
+        'x86-64_mac': {'CLOUD_PROVIDER': 'gha'},
+    },
+}]
+
 
 def _skip_reason() -> Optional[str]:
     if sys.platform == 'win32':
@@ -123,7 +132,21 @@ class PipelineWorkspace:
         # repo's directory layout must exist even when a scenario has no alpine file.
         (self.ws / 'openjdk' / 'excludes' / 'alpine').mkdir(parents=True)
 
+        # The pipeline reads per-platform Grinder settings from this file in the
+        # checkout.  A fixed fixture keeps tests independent of the real file's values.
+        self.set_platform_config(DEFAULT_PLATFORM_CONFIG)
+
     # -- building the scenario ------------------------------------------------
+
+    def set_platform_config(self, config) -> None:
+        """Write the platform test config; a str is written as given (to test bad files)."""
+        path = self.ws / PLATFORM_CONFIG_PATH
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = config if isinstance(config, str) else json.dumps(config)
+        path.write_text(text, encoding='utf-8')
+
+    def remove_platform_config(self) -> None:
+        (self.ws / PLATFORM_CONFIG_PATH).unlink()
 
     def add_problemlist(self, rel_path: str, *lines: str) -> None:
         path = self.ws / rel_path

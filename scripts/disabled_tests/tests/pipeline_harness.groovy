@@ -64,6 +64,8 @@ stubs.env    = env
 stubs.currentBuild = currentBuild
 
 stubs.echo = { Object m -> echoes << m.toString() }
+// Like Jenkins' error step: stops the build with the message.
+stubs.error = { Object m -> throw new RuntimeException(m.toString()) }
 stubs.stage = { Object name, Closure body -> return body() }
 stubs.node  = { Object label, Closure body -> return body() }
 stubs.checkout = { Object a -> null }

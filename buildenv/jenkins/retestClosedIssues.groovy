@@ -34,7 +34,16 @@
 // GITHUB_USER   - GitHub user; if blank, Stage 4 skips git push and only archives a patch
 // GRINDER_JOB   - name of the upstream Grinder job (default: "Grinder")
 // MAX_GRINDERS  - hard cap on parallel Grinder jobs (default: 100)
+//
+// Each Grinder also gets, when its platform has an entry in
+// buildenv/jenkins/config/temurin/default.json in the checkout:
+//   LABEL_ADDITION - from PLATFORM_ADDITIONAL_TEST_LABELS
+//   CLOUD_PROVIDER - from PLATFORM_ADDITIONAL_TEST_PARAMS
+// The run fails in Stage 1 if that file is missing or cannot be parsed.
 // ---------------------------------------------------------------------------
+
+// Platform test settings (labels, cloud providers), relative to the checkout.
+def PLATFORM_TEST_CONFIG = 'buildenv/jenkins/config/temurin/default.json'
 
 def GRINDER_JOB  = params.GRINDER_JOB  ?: 'Grinder'
 def MAX_GRINDERS = (params.MAX_GRINDERS ?: '100').toInteger()
@@ -47,6 +56,10 @@ def MAX_FIXED    = (params.MAX_FIXED   ?: '0').toInteger()
 Map<String, String> jobResults = [:]
 // Parallel closures map for Stage 2
 Map<String, Closure> parallelJobs = [:]
+// Per-platform Grinder settings read from default.json in Stage 1, used in Stage 2.
+// Key: platform in Grinder format, e.g. "ppc64_aix".
+Map<String, String> platformLabels         = [:]   // -> LABEL_ADDITION
+Map<String, String> platformCloudProviders = [:]   // -> CLOUD_PROVIDER
 // Errors from TARGET resolution (Stage 2); appended to the Stage 4 PR body.
 List<String> targetErrors = []
 
@@ -93,6 +106,11 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
     stage('Parse disabled tests') {
         checkout scm
 
+        // Fail now, before any issue tracker calls, if the platform settings are unusable.
+        def platformTestConfig = loadPlatformTestConfig("${env.WORKSPACE}/${PLATFORM_TEST_CONFIG}")
+        platformLabels.putAll(platformTestConfig.labels)
+        platformCloudProviders.putAll(platformTestConfig.cloudProviders)
+
         env.S1_MAX_FIXED_ARG     = maxFixedFlag
         def aqaUser = params.AQA_GITHUB_USER ?: env.AQA_GITHUB_USER ?: ''
         if (aqaUser) {
@@ -131,6 +149,54 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
 
         echo "Found ${candidates.size()} closed-issue candidates after filtering."
     }
+}
+
+// ============================================================================
+// Platform-specific Grinder settings
+// ============================================================================
+
+// Reads the Temurin test configuration that aqaTestPipeline.groovy also uses and
+// returns the per-platform settings a Grinder needs:
+//   labels          platform -> PLATFORM_ADDITIONAL_TEST_LABELS value
+//   cloudProviders  platform -> CLOUD_PROVIDER from PLATFORM_ADDITIONAL_TEST_PARAMS
+// Platforms are in the Grinder format used throughout this script (x86-64_linux,
+// ppc64_aix, ...), which is also the format of the keys in that file.
+// A missing or unparseable file is an error: without it Grinders would run on the
+// wrong machines.
+def loadPlatformTestConfig(String path) {
+    if (!fileExists(path)) {
+        error("Platform test config not found: ${path}")
+    }
+    def parsed = null
+    String parseProblem = ''
+    try {
+        parsed = readJSON(file: path)
+    } catch (Exception e) {
+        parseProblem = e.toString()
+    }
+    if (parseProblem) {
+        error("Cannot parse platform test config ${path}: ${parseProblem}")
+    }
+    if (!(parsed instanceof List) || parsed.isEmpty() || parsed.any { !(it instanceof Map) }) {
+        error("Platform test config ${path} must be a non-empty JSON array of objects.")
+    }
+
+    Map labels = [:]
+    Map cloudProviders = [:]
+    parsed.each { item ->
+        (item['PLATFORM_ADDITIONAL_TEST_LABELS'] ?: [:]).each { platform, label ->
+            if (label) {
+                labels[platform.toString().toLowerCase()] = label.toString()
+            }
+        }
+        (item['PLATFORM_ADDITIONAL_TEST_PARAMS'] ?: [:]).each { platform, platformParams ->
+            def provider = (platformParams instanceof Map) ? platformParams['CLOUD_PROVIDER'] : null
+            if (provider) {
+                cloudProviders[platform.toString().toLowerCase()] = provider.toString()
+            }
+        }
+    }
+    return [labels: labels, cloudProviders: cloudProviders]
 }
 
 // ============================================================================
@@ -404,6 +470,14 @@ stage('Launch Grinder jobs') {
             entry.each { k, v ->
                 if (k.startsWith('_') || SKIP_FIELDS.contains(k)) return
                 childParams << string(name: k.toString(), value: v.toString())
+            }
+            // Only platforms listed in default.json get these; others keep Grinder's defaults.
+            def platformKey = entry['PLATFORM'].toString().toLowerCase()
+            if (platformLabels.containsKey(platformKey)) {
+                childParams << string(name: 'LABEL_ADDITION', value: platformLabels[platformKey])
+            }
+            if (platformCloudProviders.containsKey(platformKey)) {
+                childParams << string(name: 'CLOUD_PROVIDER', value: platformCloudProviders[platformKey])
             }
             childParams += [
                 string(name: 'SDK_RESOURCE',       value: 'nightly'),
