@@ -26,6 +26,17 @@ import sys
 from typing import List, Dict, Tuple, Any, Optional
 
 
+def _safe_print(message: str = "", file=None) -> None:
+    """Print message, replacing characters the stream's encoding cannot represent
+    (e.g. emoji on a Windows cp1252 console) instead of raising UnicodeEncodeError."""
+    stream = file or sys.stdout
+    try:
+        print(message, file=stream)
+    except UnicodeEncodeError:
+        encoding = getattr(stream, 'encoding', None) or 'ascii'
+        print(message.encode(encoding, errors='replace').decode(encoding), file=stream)
+
+
 class ExcludeCommandError(Exception):
     """Exception raised for errors in the exclude command."""
     pass
@@ -254,7 +265,7 @@ def add_exclusion_to_file(file_path: str, testcase: str, issue_url: str, platfor
     """
     # Check if exclusion already exists
     if check_exclusion_exists(file_path, testcase, platform):
-        print(f"  ⚠️  Exclusion already exists in {os.path.basename(file_path)}")
+        _safe_print(f"  ⚠️  Exclusion already exists in {os.path.basename(file_path)}")
         return False
     
     # Read the file
@@ -274,7 +285,7 @@ def add_exclusion_to_file(file_path: str, testcase: str, issue_url: str, platfor
     with open(file_path, 'w') as f:
         f.writelines(lines)
     
-    print(f"  ✅ Added exclusion to {os.path.basename(file_path)}")
+    _safe_print(f"  ✅ Added exclusion to {os.path.basename(file_path)}")
     return True
 
 
@@ -308,7 +319,7 @@ def process_exclude_command(comment_body: str, workspace_dir: str) -> Dict[str, 
     
     print(f"Resolved targets:")
     for target_desc, file_path in targets:
-        print(f"  {target_desc} → {os.path.relpath(file_path, workspace_dir)}")
+        _safe_print(f"  {target_desc} → {os.path.relpath(file_path, workspace_dir)}")
     print()
     
     # Process each target
@@ -400,11 +411,11 @@ def main():
         sys.exit(0)
     
     except ExcludeCommandError as e:
-        print(f"\n❌ Error: {e}", file=sys.stderr)
+        _safe_print(f"\n❌ Error: {e}", file=sys.stderr)
         sys.exit(1)
     
     except Exception as e:
-        print(f"\n❌ Unexpected error: {e}", file=sys.stderr)
+        _safe_print(f"\n❌ Unexpected error: {e}", file=sys.stderr)
         import traceback
         traceback.print_exc()
         sys.exit(1)

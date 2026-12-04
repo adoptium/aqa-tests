@@ -28,6 +28,10 @@ jobs:
         with:
           python-version: '3.11'
 
+      # test_playlist_parser.py needs lxml, which is pinned in requirements.txt.
+      - name: Install Python requirements
+        run: pip install -r scripts/disabled_tests/requirements.txt
+
       # test_pipeline.py runs the real retestClosedIssues.groovy under a
       # stubbed Jenkins, so it needs groovy (plus bash, jq, git, python3).
       - name: Install pipeline test tools
@@ -43,4 +47,6 @@ jobs:
             tests.test_issue_status \
             tests.test_exclude_parser \
             tests.test_issue_filter \
-            tests.test_pipeline
+            tests.test_pipeline \
+            tests.test_exclude_openjdk \
+            tests.test_playlist_parser

@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<playlist>
+    <test>
+        <testCaseName>ParallelStreamsLoadTest_special_J9</testCaseName>
+        <disables>
+            <disable>
+                <comment>https://github.com/eclipse-openj9/openj9/issues/11904</comment>
+                <variation>misspelled-variation</variation>
+                <platform>.*windows.*</platform>
+            </disable>
+        </disables>
+        <variations>
+            <variation>Mode101</variation>
+        </variations>
+        <command>$(SYSTEMTEST_CMD_TEMPLATE) -test=ParallelStreamsLoadTest; \
+            $(TEST_STATUS)
+        </command>
+        <levels>
+            <level>special</level>
+        </levels>
+        <groups>
+            <group>system</group>
+        </groups>
+        <impls>
+            <impl>openj9</impl>
+        </impls>
+    </test>
+</playlist>
