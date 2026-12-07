@@ -396,6 +396,52 @@ class TestEndToEndUnexclusion(unittest.TestCase):
 
 
 @requires_pipeline_tools
+class TestMultipleTrackerEligibility(unittest.TestCase):
+    """Every issue URL on a source exclusion must be checked and eligible."""
+
+    @classmethod
+    def setUpClass(cls):
+        ws = cls.ws = PipelineWorkspace(cls)
+        ws.add_problemlist(
+            MAIN_PL,
+            f't/OneOpen.java {issue(31)},{issue(32)} linux-x64',
+            f't/AllFixed.java {issue(33)},{issue(34)} linux-x64',
+        )
+        _closed(ws, 31, 33, 34)
+        ws.fake_github_issue(32, 'open')
+        cls.run_ = ws.run(params={'JDK_VERSIONS': '21'})
+        cls.final = ws.read_problemlist(MAIN_PL)
+
+    def test_only_exclusion_with_all_trackers_eligible_is_retested(self):
+        self.assertEqual([test for _, test, _ in self.run_.launched_tests()], ['t/AllFixed.java'])
+
+    def test_open_tracker_keeps_shared_exclusion(self):
+        self.assertIn('t/OneOpen.java', self.final)
+        self.assertNotIn('t/AllFixed.java', self.final)
+
+
+@requires_pipeline_tools
+class TestMultipleTrackersRespectMaxFixed(unittest.TestCase):
+    """An early stop leaves unqueried trackers ineligible."""
+
+    @classmethod
+    def setUpClass(cls):
+        ws = cls.ws = PipelineWorkspace(cls)
+        ws.add_problemlist(
+            MAIN_PL,
+            f't/PartiallyChecked.java {issue(35)},{issue(36)} linux-x64',
+        )
+        _closed(ws, 35, 36)
+        cls.run_ = ws.run(params={'JDK_VERSIONS': '21', 'MAX_FIXED': '1'})
+
+    def test_unchecked_tracker_prevents_grinder_run(self):
+        self.assertEqual(self.run_.launched, [])
+
+    def test_unchecked_tracker_keeps_source_exclusion(self):
+        self.assertIn('t/PartiallyChecked.java', self.ws.read_problemlist(MAIN_PL))
+
+
++@requires_pipeline_tools
 class TestSameBasenameProblemLists(unittest.TestCase):
     """
     The main, alpine and vendors/* directories each have a ProblemList_openjdk21.txt.

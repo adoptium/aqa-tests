@@ -150,11 +150,15 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
 
         def jdkFilter = params.JDK_VERSIONS ? params.JDK_VERSIONS.split(',').collect { it.trim() } : []
 
-        all.each { entry ->
-            if (entry['ISSUE_TRACKER_STATUS'] != 'closed') return
-            if (!(entry['_complex_status'] ?: '').toString().startsWith('CLOSED: Fixed. Action: Unexclude')) return
-            if (entry['JDK_IMPL'].toString() != 'hotspot') return
-            if (jdkFilter && !jdkFilter.contains(entry['JDK_VERSION'].toString())) return
+        def exclusionKey = { entry ->
+            ['EXCLUDE_FILE', 'JDK_VERSION', 'JDK_IMPL', 'TARGET', 'CUSTOM_TARGET', 'PLATFORM', 'ISSUE_TRACKER']
+                .collect { field -> entry[field]?.toString() ?: '' }
+        }
+        def eligibleTrackerResult = { entry ->
+            if (entry['ISSUE_TRACKER_STATUS'] != 'closed') return false
+            if (!(entry['_complex_status'] ?: '').toString().startsWith('CLOSED: Fixed. Action: Unexclude')) return false
+            if (entry['JDK_IMPL'].toString() != 'hotspot') return false
+            if (jdkFilter && !jdkFilter.contains(entry['JDK_VERSION'].toString())) return false
 
             def fixedJdks = entry['ISSUE_TRACKED_FIXED_JDKS'] ? entry['ISSUE_TRACKED_FIXED_JDKS'].toString().trim() : ''
             if (fixedJdks) {
@@ -165,9 +169,31 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
                         token = token.trim()
                         token.endsWith('+') ? ver >= token[0..-2].toInteger() : (token.isInteger() ? ver == token.toInteger() : false)
                     }
-                    if (!covered) return
+                    if (!covered) return false
                 }
             }
+            return true
+        }
+
+        def trackerResultsByExclusion = [:].withDefault { [:] }
+        all.each { entry ->
+            def checkedUrl = entry['_checked_issue_url']?.toString()
+            if (!checkedUrl) return
+            trackerResultsByExclusion[exclusionKey(entry)][checkedUrl] = entry
+        }
+
+        trackerResultsByExclusion.each { key, trackerResults ->
+            def entry = trackerResults.values().first()
+            def expectedUrls = entry['ISSUE_TRACKER'].toString()
+                .replace(',', ' ')
+                .tokenize()
+                .findAll { it.startsWith('http://') || it.startsWith('https://') }
+                .collect { it.replaceAll(/\.+$/, '') }
+                .unique()
+            if (!expectedUrls || !expectedUrls.every { url ->
+                def result = trackerResults[url]
+                result && eligibleTrackerResult(result)
+            }) return
             candidates << entry
         }
 

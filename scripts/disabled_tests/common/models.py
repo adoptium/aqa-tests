@@ -15,7 +15,7 @@ class Scheme(TypedDict):
 class SchemeWithStatus(Scheme):
     ISSUE_TRACKER_STATUS: str
     ISSUE_TRACKED_FIXED_JDKS: str
-
+    _checked_issue_url: str
 
 @datacls.dataclass
 class JdkInfo:

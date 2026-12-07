@@ -510,7 +510,7 @@ def _extract_fixed_jdks(complex_status: str) -> str:
     return m.group(1).rstrip(',') if m else ''
 
 
-def augment_with_status(issues, issue_status: Status, complex_status: str = ''):
+def augment_with_status(issues, issue_status: Status, complex_status: str, checked_url: str):
     fixed_jdks = _extract_fixed_jdks(complex_status)
     return [
         models.SchemeWithStatus(
@@ -518,6 +518,7 @@ def augment_with_status(issues, issue_status: Status, complex_status: str = ''):
             ISSUE_TRACKER_STATUS=issue_status.scheme_name,
             ISSUE_TRACKED_FIXED_JDKS=fixed_jdks,
             _complex_status=complex_status,
+            _checked_issue_url=checked_url,
         )
         for issue in issues
     ]
@@ -568,7 +569,7 @@ def _handle_completed_future(future, log_prefix, url, url_to_issues):
             return_code = 1
     else:
         LOG.info(f"{log_prefix} Ended processing for {url!r}: {complex_status}")
-        return augment_with_status(url_to_issues[url], issue_status, complex_status)
+        return augment_with_status(url_to_issues[url], issue_status, complex_status, url)
     return []
 
 

@@ -31,6 +31,24 @@ class Test(TestCase):
             base_item = {k: v[k] for k in expected[0].keys()}
             self.assertIn(base_item, expected)
 
+    def test_multi_tracker_results_identify_the_checked_url(self):
+        first_url = 'https://github.com/adoptium/aqa-tests/issues/1'
+        second_url = 'https://github.com/adoptium/aqa-tests/issues/2'
+
+        class FakeDispatcher:
+            def dispatch(self, url):
+                if url == first_url:
+                    return Status.CLOSED, 'CLOSED: Fixed. Action: Unexclude'
+                return Status.OPEN, 'OPEN'
+
+        issues = [{'ISSUE_TRACKER': f'{first_url},{second_url}'}]
+        results = fetch_all_statuses(issues, FakeDispatcher(), max_workers=1)
+
+        self.assertEqual(
+            {result['_checked_issue_url']: result['ISSUE_TRACKER_STATUS'] for result in results},
+            {first_url: 'closed', second_url: 'open'},
+        )
+
     def test_duplicate_issue_resolution_fixed(self):
         handler = BugsOpenJdkHandler()
 
