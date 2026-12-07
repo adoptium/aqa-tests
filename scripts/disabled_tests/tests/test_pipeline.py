@@ -441,7 +441,7 @@ class TestMultipleTrackersRespectMaxFixed(unittest.TestCase):
         self.assertIn('t/PartiallyChecked.java', self.ws.read_problemlist(MAIN_PL))
 
 
-+@requires_pipeline_tools
+@requires_pipeline_tools
 class TestSameBasenameProblemLists(unittest.TestCase):
     """
     The main, alpine and vendors/* directories each have a ProblemList_openjdk21.txt.
