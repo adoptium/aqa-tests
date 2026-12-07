@@ -357,11 +357,9 @@ def checkJdkSupport(Map supported, String platform, String jdkVersion) {
 // are dropped, so the result is safe to log.
 def githubRepoFromUrl(String remoteUrl) {
     def u = (remoteUrl ?: '').trim()
-    def host = 'github.com'
-    def idx = u.indexOf(host)
-    if (idx < 0) return ''
-    if (idx > 0 && !(u.substring(idx - 1, idx) in ['/', '@'])) return ''
-    def rest = u.substring(idx + host.length())
+    def match = u =~ /^(?:(?:https|ssh):\/\/(?:[^\/\s]+@)?github\.com\/|(?:[^@\/\s]+@)?github\.com:)(.*)$/
+    if (!match) return ''
+    def rest = '/' + match[0][1]
     if (!(rest.startsWith(':') || rest.startsWith('/'))) return ''
     rest = rest.substring(1)
     if (rest.endsWith('/')) rest = rest.substring(0, rest.length() - 1)
