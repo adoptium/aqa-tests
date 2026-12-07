@@ -168,7 +168,7 @@ def _coverage(jdk_version: int, alpine: bool = False) -> Dict[str, FrozenSet[str
     # would make a linux-all exclusion impossible to remove.
     if jdk_version <= 8:
         base = {
-            'linux-all':   frozenset({'linux-s390x', 'linux-ppc64le', 'linux-x64'}),
+            'linux-all':   frozenset({'linux-s390x', 'linux-ppc64le', 'linux-x64',
                                       'linux-aarch64'}),
             'macosx-all':  frozenset({'macosx-x64'}),
             'aix-all':     frozenset({'aix-ppc64'}),
