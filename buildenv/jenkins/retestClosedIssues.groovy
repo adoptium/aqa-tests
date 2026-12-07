@@ -152,6 +152,7 @@ node('hw.arch.x86&&sw.os.linux&&ubuntu&&(ci.role.test||ci.agent.dynamic)') {
 
         all.each { entry ->
             if (entry['ISSUE_TRACKER_STATUS'] != 'closed') return
+            if (!(entry['_complex_status'] ?: '').toString().startsWith('CLOSED: Fixed. Action: Unexclude')) return
             if (entry['JDK_IMPL'].toString() != 'hotspot') return
             if (jdkFilter && !jdkFilter.contains(entry['JDK_VERSION'].toString())) return
 
