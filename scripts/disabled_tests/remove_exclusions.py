@@ -607,7 +607,11 @@ def process_file(
         last_pos = surviving_positions[-1]
         last_parsed = parse_comment_line(kept[last_pos])
 
-        merged = reduce_platforms(all_surviving_platforms)
+        merged = reduce_platforms([
+            t for t in all_surviving_platforms
+            if is_no_problemlist_platform(t.lower())
+            or not token_covered_by_passing(t.lower(), pl_platforms, coverage)
+        ])
 
         # Rewrite last comment as active line with merged platforms
         promoted_line = f'{last_parsed[0]} {last_parsed[1]} {",".join(merged)}\n'
