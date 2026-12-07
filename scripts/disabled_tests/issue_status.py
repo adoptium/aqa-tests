@@ -346,13 +346,9 @@ class BugsOpenJdkHandler(BaseHandler):
 
             visited.add(target_key)
             target_url = self.BUGS_OPENJDK_API_BASE_URL + '/' + target_key
-            try:
-                target_json = self.get_resp_json(target_url)
-                current_key = target_key
-                current_json = target_json
-            except Exception as e:
-                LOG.warning(f"Could not fetch duplicate target issue {target_key}: {e}")
-                break
+            target_json = self.get_resp_json(target_url)
+            current_key = target_key
+            current_json = target_json
 
         return current_key, current_json
 
