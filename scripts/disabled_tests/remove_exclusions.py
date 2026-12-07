@@ -169,6 +169,7 @@ def _coverage(jdk_version: int, alpine: bool = False) -> Dict[str, FrozenSet[str
     if jdk_version <= 8:
         base = {
             'linux-all':   frozenset({'linux-s390x', 'linux-ppc64le', 'linux-x64'}),
+                                      'linux-aarch64'}),
             'macosx-all':  frozenset({'macosx-x64'}),
             'aix-all':     frozenset({'aix-ppc64'}),
             'windows-all': frozenset({'windows-x64'}),
