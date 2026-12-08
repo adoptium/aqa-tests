@@ -232,12 +232,11 @@ def token_represented_in_comment_set(token: str, comment_platforms: Set[str]) ->
              comment has 'generic-all' → covers everything.
     - A specific comment token does NOT cover a broader active token:
         e.g. comment has 'windows-x64' → does NOT cover active 'windows-all'.
-    - Platforms with no ProblemList representation are always considered
-      represented (ignored).
+    - Ignored platforms must appear explicitly in the surviving comments.
     """
     t = token.lower()
     if is_no_problemlist_platform(t):
-        return True
+        return t in comment_platforms
     if t in comment_platforms:
         return True
     # Check if any broader token in the comment set subsumes this token.
