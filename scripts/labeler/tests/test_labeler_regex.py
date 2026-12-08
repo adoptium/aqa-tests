@@ -151,7 +151,7 @@ class TestFreeFormReports(ConfigTestCase):
     def test_title_context_labels(self):
         cases = {
             'JShellHeapDumpTest fails consistently on Windows': {'windows'},
-            'jdk17+ tools/jlink/JLinkTest.java failed on window32, arm-linux': set(),
+            'jdk17+ tools/jlink/JLinkTest.java failed on window32, arm-linux': {'JDK17', 'linux', 'arch:armv7l'},
             'java/lang/management/MemoryMXBean/LowMemoryTest2.sh Mac x64 test failure': {'mac', 'arch:x86-64'},
             'java/lang/String/concat/IntegerMinValue.java jdk21 failed on AIX': {'aix', 'JDK21'},
             'jdk8 alpine x64 - tools/launcher/ExecutionEnvironment.java failed': {'alpine', 'arch:x86-64', 'JDK8'},
