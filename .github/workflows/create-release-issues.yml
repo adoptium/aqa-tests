@@ -54,7 +54,7 @@ jobs:
           PRIMARY_PLATFORMS: "aarch64_linux,aarch64_mac,x86-64_linux,x86-64_mac,x86-64_windows"
           SECONDARY_PLATFORMS: "aarch64_windows,ppc64le_linux,s390x_linux,ppc64_aix"
           SKIP_INTERACTIVES: "true"
-          HEADLESS_PLATFORMS: "aarch64_alpine-linux,riscv64_linux,x86-64_alpine-linux"
+          HEADLESS_PLATFORMS: "aarch64_alpine-linux,riscv64_linux,x86-64_alpine-linux,ppc64le_linux,s390x_linux,ppc64_aix"
           PIPELINE_URL: ${{ inputs.pipelineUrl || github.event.client_payload.pipelineUrl }}
           DRY_RUN: ${{ inputs.dryRun || github.event.client_payload.dryRun || false }}
         run: |
@@ -66,6 +66,11 @@ jobs:
           fi
 
           release_date_lc="${RELEASE_DATE,,}"
+          # March/September are Feature releases (where a new JDK version is introduced)
+          # January/April/July/October are CPU/PSU releases where all LTS versions and the 
+          # latest feature release are patched.  They are split into 2 groups, as there are often times we want to do extra testing, 
+          # but alternate when it is applied
+          # Any other months are CSPU releases (where only critical security patches are applied) or are out-of-band interim Builds 
           if [[ "$release_date_lc" == *mar* || "$release_date_lc" == *sep* ]]; then
             MATRIX_INT="0"
           elif [[ "$release_date_lc" == *jan* || "$release_date_lc" == *jul* ]]; then
