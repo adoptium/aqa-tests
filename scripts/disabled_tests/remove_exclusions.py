@@ -585,6 +585,9 @@ def process_file(
                     # Remove the rewritten active line — it is fully represented
                     # by the surviving comments which will be promoted below.
                     del kept[i]
+                     surviving_positions = [
+                         p if p < i else p - 1 for p in surviving_positions
+                     ]
                     active_line_deleted = True
                 else:
                     # Active line has unique platforms — leave it, no promotion.
