@@ -220,7 +220,7 @@ class TestResolveTargetsFromParams(TestCase):
         
         self.assertEqual(len(targets), 1)
         self.assertEqual(targets[0][0], 'jdk11-eclipse')
-        self.assertIn('vendors/eclipse', targets[0][1])
+        self.assertIn('vendors/eclipse', targets[0][1].replace(os.sep, '/'))
     
     def test_resolve_nonexistent_file(self):
         params = {'jdk': '99'}
