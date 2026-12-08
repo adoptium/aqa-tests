@@ -3,6 +3,13 @@
 # Arg S1 : Unix current env.User
 
 printWindowsDisplayDebug() {
+
+  echo "/cygdrive/c/Users/jenkins/jck_run/arctic/windows/arctic_tests"
+  ls -l /cygdrive/c/Users/jenkins/jck_run/arctic/windows/arctic_tests
+
+  echo "find"
+  find "/cygdrive/c/Users/jenkins/jck_run/arctic/windows/arctic_tests" -name "*.json"
+
   echo "Printing Windows display and session diagnostic info..."
   powershell -NoProfile -Command '
     $ErrorActionPreference = "Continue"
