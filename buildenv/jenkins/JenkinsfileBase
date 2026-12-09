@@ -30,8 +30,7 @@ def makeTest(testParam) {
 	if (JDK_IMPL == 'hotspot' && PLATFORM.contains('alpine-linux')) {
 		makeTestCmd = "unset LD_LIBRARY_PATH; $makeTestCmd"
 	}
-	try {
-		sh "$tearDownCmd"
+	def runMakeTestCmd = {
 		if (env.DOCKER_REGISTRY_URL && env.DOCKER_REGISTRY_URL_CREDENTIAL_ID && env.BASE_DOCKER_REGISTRY_CREDENTIAL_ID) {
 			withCredentials([
 				usernamePassword(credentialsId: "${env.DOCKER_REGISTRY_URL_CREDENTIAL_ID}", usernameVariable: 'DOCKER_REGISTRY_CREDENTIALS_USR', passwordVariable: 'DOCKER_REGISTRY_CREDENTIALS_PSW'),
@@ -47,6 +46,17 @@ def makeTest(testParam) {
 			}
 		} else {
 			sh "$makeTestCmd"
+		}
+	}
+	try {
+		sh "$tearDownCmd"
+		if (params.CUSTOMIZED_SDK_URL_CREDENTIAL_ID) {
+			// USERNAME and PASSWORD reference with a withCredentials block will not be visible within job output
+			withCredentials([usernamePassword(credentialsId: "${params.CUSTOMIZED_SDK_URL_CREDENTIAL_ID}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+				runMakeTestCmd()
+			}
+		} else {
+			runMakeTestCmd()
 		}
 	} catch (err) {
 		// Do not swallow build aborts/timeouts: the tests started but did not finish, so testStatus must stay
@@ -260,7 +270,15 @@ def setupParallelEnv() {
 					}
 					if (env.BUILD_LIST == 'system') {
 						env.LIB_DIR = env.SYSTEM_LIB_DIR
-						sh "perl ./aqa-tests/TKG/scripts/getDependencies.pl -path ${env.LIB_DIR} -task default -testDependencyUrl ${testDependencyUrl}"
+						String getDependenciesCmd = "perl ./aqa-tests/TKG/scripts/getDependencies.pl -path ${env.LIB_DIR} -task default -testDependencyUrl ${testDependencyUrl}"
+						if (params.CUSTOMIZED_SDK_URL_CREDENTIAL_ID) {
+							// USERNAME and PASSWORD reference with a withCredentials block will not be visible within job output
+							withCredentials([usernamePassword(credentialsId: "${params.CUSTOMIZED_SDK_URL_CREDENTIAL_ID}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+								sh "$getDependenciesCmd"
+							}
+						} else {
+							sh "$getDependenciesCmd"
+						}
 					}
 				}
 			} catch (Exception e) {
@@ -760,7 +778,15 @@ def buildTest() {
 					}
 					if (env.BUILD_LIST == 'system') {
 						env.LIB_DIR = env.SYSTEM_LIB_DIR
-						sh "perl ./aqa-tests/TKG/scripts/getDependencies.pl -path ${env.LIB_DIR} -task default -testDependencyUrl ${testDependencyUrl}"
+						String getDependenciesCmd = "perl ./aqa-tests/TKG/scripts/getDependencies.pl -path ${env.LIB_DIR} -task default -testDependencyUrl ${testDependencyUrl}"
+						if (params.CUSTOMIZED_SDK_URL_CREDENTIAL_ID) {
+							// USERNAME and PASSWORD reference with a withCredentials block will not be visible within job output
+							withCredentials([usernamePassword(credentialsId: "${params.CUSTOMIZED_SDK_URL_CREDENTIAL_ID}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+								sh "$getDependenciesCmd"
+							}
+						} else {
+							sh "$getDependenciesCmd"
+						}
 					}
 				}
 			} catch (Exception e) {
