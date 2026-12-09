@@ -211,7 +211,7 @@ fi
 
 cp $JENKINS_HOME_DIR/jck_run/arctic/$OSNAME/player.properties .
 
-echo "TEMP: Adding new edge tolerance setting to player.properties"
+echo "Injecting new Arctic propertirs for new edge tolerance setting to player.properties"
 echo "" >> player.properties
 echo "############### NEW ################" >> player.properties
 echo "arctic.common.backend.nativeCaptureTool.linux = gnome-screenshot" >> player.properties
