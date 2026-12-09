@@ -87,6 +87,9 @@ def setupEnv() {
 		env.JDK_VERSION = params.JDK_VERSION.equalsIgnoreCase("next") ? "" : params.JDK_VERSION
 	}
 	env.USE_TESTENV_PROPERTIES = params.USE_TESTENV_PROPERTIES
+	// On ci.adoptium.net, test dependencies (TEST_DEPENDENCY_URL) require authentication. Let TKG use the
+	// USERNAME/PASSWORD from CUSTOMIZED_SDK_URL_CREDENTIAL_ID (see withCredentials blocks) for that host.
+	env.USE_CREDENTIAL_FOR_TEST_DEPENDENCY = (env.JENKINS_URL.contains("ci.adoptium.net") && params.CUSTOMIZED_SDK_URL_CREDENTIAL_ID) ? "true" : "false"
 
 	env.SPEC = "${SPEC}"
 	if(!params.USE_TESTENV_PROPERTIES){
