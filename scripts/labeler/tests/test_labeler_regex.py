@@ -115,6 +115,13 @@ class TestStructuredReports(ConfigTestCase):
                 found = set(self.labels('Foo.java FAILED in ' + job.split('_testList')[0], report(job=job)))
                 self.assertEqual(expected | {'testFailure'}, found)
 
+    def test_template_placeholder_job_name_adds_no_context_labels(self):
+        for job in ('(Example: Test_openjdk8_hs_extended.openjdk_arm_linux_testList_0)',
+                    'Test_openjdk8_hs_extended.openjdk_arm_linux_testList_0'):
+            with self.subTest(job=job):
+                found = self.labels('Foo.java FAILED on riscv64', report(job=job))
+                self.assertEqual({'testFailure'}, set(found))
+
     def test_log_output_does_not_add_context_labels(self):
         console = 'C:\\windows\\system32 aix macOS alpine s390x jdk8 jdk25 arm32 sanity.perf'
         found = self.labels('Foo.java FAILED', report(job='Test_openjdk11_hs_extended.openjdk_s390x_linux',
@@ -143,10 +150,17 @@ class TestFreeFormReports(ConfigTestCase):
             '`quarkus_test_0` in sanity.external is failing (Seen on jdk17u/linux/x64)',
             'hotspot_tier1_runtime CDS tests fail on Windows',
             'jdk_nio_0 and jdk_nio_1 FAILED in Test_openjdk18_hs_extended.openjdk_aarch64_linux',
+            'Hotspot test failures on aix ppc64',
+            'jdk25u Windows WIX tests fail with WIX v6',
+            '[jdk8 linux-x64] : TestJlmRemoteMemoryNoAuth_1 fails on test-docker-ubuntu2004-x64-1',
         ]
         for title in titles:
             with self.subTest(title=title):
                 self.assertIn('testFailure', self.labels(title))
+
+    def test_excluded_platform_is_not_labeled(self):
+        found = self.labels('Foo.java failed on jdk16 all platforms except windows')
+        self.assertEqual({'testFailure'}, set(found))
 
     def test_title_context_labels(self):
         cases = {
@@ -178,6 +192,7 @@ class TestNegativeCases(ConfigTestCase):
             'Pre-built base images for external tests (reduce per-run build time and failures)',
             'parse_issues workflow is failing with \'openjdk/excludes/vendors\' is not a file',
             'EPIC: Provide AQA Test metrics per release',
+            'trapme: tests failing when a testimage is not specified on a `CUSTOMIZED_SDK_URL`',
             'Update Contributing.md with steps for back-porting PR into release branch',
         ]
         for title in titles:

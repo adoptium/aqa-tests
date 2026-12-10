@@ -10,7 +10,8 @@
 #
 # Context labels (OS, architecture, suite type, JDK version) are taken from the issue title and from the
 # single `Jenkins Test Job Name:` line of the issue template, never from the rest of the body, so text
-# in console output cannot add labels.
+# in console output cannot add labels. The template's own placeholder job name (`(Example: Test_openjdk8_hs_extended.
+# openjdk_arm_linux_testList_0)`, or that example pasted without its brackets) is ignored.
 version: v1
 
 labels:
@@ -25,38 +26,38 @@ labels:
       body: '\*\*Failing Test Info\*\*|Jenkins Test Job Name:'
 
   # Free-form reports: a failure word together with something that identifies a test, unless the title
-  # is about workflows, pipelines or enhancements (e.g. "Fail fast if ...", "Auto rerun FAILURE ...").
+  # is about workflows, pipelines, automation or enhancements (e.g. "Fail fast if ...", "Auto rerun FAILURE ...").
   - label: testFailure
     matcher:
-      title: '^(?!.*(?:[Ww]orkflow|[Pp]ipeline|[Ee]nhance|[Ff]ail[ -][Ff]ast|[Rr]erun|[Rr]estartable|[Rr]educe))(?=.*(?<![A-Za-z0-9])(?:[Ff]ail(?:s|ed|ing|ures?)?|FAIL(?:S|ED|ING|URES?)?)(?![A-Za-z]))(?=.*(?:\.(?:java|sh)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:jdk|hotspot)_[A-Za-z0-9_]+|(?<![A-Za-z0-9])(?:dacapo|quarkus)[-_]|[A-Za-z0-9]Tests?(?![A-Za-z])|(?:sanity|extended|special|dev)\.(?:openjdk|functional|system|perf|external|jck)|Test_openjdk[0-9]+))'
+      title: '^(?!.*(?:[Ww]orkflow|[Pp]ipeline|[Ee]nhance|[Ff]ail[ -][Ff]ast|[Rr]erun|[Rr]estartable|[Rr]educe|[Aa]utomate|trapme))(?=.*(?<![A-Za-z0-9])(?:[Ff]ail(?:s|ed|ing|ures?)?|FAIL(?:S|ED|ING|URES?)?)(?![A-Za-z]))(?=.*(?:\.(?:java|sh)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:jdk|hotspot)_[A-Za-z0-9_]+|(?<![A-Za-z0-9])(?:dacapo|quarkus)[-_]|[A-Za-z0-9]Tests?(?![A-Za-z])|(?:sanity|extended|special|dev)\.(?:openjdk|functional|system|perf|external|jck)|Test_openjdk[0-9]+|(?<![A-Za-z0-9])Test[A-Z][A-Za-z0-9_]*|(?<![A-Za-z0-9])[Tt]ests? (?:[Ff]ail(?:s|ed|ing|ures?)?|FAIL(?:S|ED|ING|URES?)?)(?![A-Za-z])|(?<![A-Za-z0-9])[Ff]ail(?:ing|ures?)? tests?(?![A-Za-z])|[Tt]est[ -]?[Ff]ailures?))'
 
   # ---------------------------------------------------------------------------------------------------
-  # Operating system
+  # Operating system. "except windows" excludes that OS ("... failed on all platforms except windows").
   # ---------------------------------------------------------------------------------------------------
   - label: windows
     matcher:
-      title: '(?<![A-Za-z0-9])(?:[Ww]indows|WINDOWS)(?![A-Za-z])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Ww]indows|WINDOWS)(?![A-Za-z])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:[Ww]indows|WINDOWS)(?![A-Za-z])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Ww]indows|WINDOWS)(?![A-Za-z])'
 
   - label: linux
     matcher:
-      title: '(?<![A-Za-z0-9])(?:[Ll]inux|LINUX)(?![A-Za-z])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Ll]inux|LINUX)(?![A-Za-z])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:[Ll]inux|LINUX)(?![A-Za-z])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Ll]inux|LINUX)(?![A-Za-z])'
 
   - label: mac
     matcher:
-      title: '(?<![A-Za-z0-9])(?:[Mm]ac(?: ?[Oo][Ss][Xx]?)?|MACOS)(?![A-Za-z])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Mm]ac(?: ?[Oo][Ss][Xx]?)?|MACOS)(?![A-Za-z])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:[Mm]ac(?: ?[Oo][Ss][Xx]?)?|MACOS)(?![A-Za-z])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Mm]ac(?: ?[Oo][Ss][Xx]?)?|MACOS)(?![A-Za-z])'
 
   - label: aix
     matcher:
-      title: '(?<![A-Za-z0-9])(?:AIX|[Aa]ix)(?![A-Za-z])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:AIX|[Aa]ix)(?![A-Za-z])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:AIX|[Aa]ix)(?![A-Za-z])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:AIX|[Aa]ix)(?![A-Za-z])'
 
   - label: alpine
     matcher:
-      title: '(?<![A-Za-z0-9])[Aa]lpine(?![A-Za-z])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])[Aa]lpine(?![A-Za-z])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )[Aa]lpine(?![A-Za-z])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])[Aa]lpine(?![A-Za-z])'
 
   # ---------------------------------------------------------------------------------------------------
   # Architecture. aarch64, arm64, riscv64 and ppc64 (AIX) have no label in the repository.
@@ -64,56 +65,56 @@ labels:
   # ---------------------------------------------------------------------------------------------------
   - label: arch:x86-64
     matcher:
-      title: '(?<![A-Za-z0-9])(?:[Xx]86[-_]64|[Xx]64|[Aa][Mm][Dd]64)(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Xx]86[-_]64|[Xx]64|[Aa][Mm][Dd]64)(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:[Xx]86[-_]64|[Xx]64|[Aa][Mm][Dd]64)(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Xx]86[-_]64|[Xx]64|[Aa][Mm][Dd]64)(?![A-Za-z0-9])'
 
   - label: arch:s390x
     matcher:
-      title: '(?<![A-Za-z0-9])[Ss]390x?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])[Ss]390x?(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )[Ss]390x?(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])[Ss]390x?(?![A-Za-z0-9])'
 
   - label: arch:ppc64le
     matcher:
-      title: '(?<![A-Za-z0-9])[Pp][Pp][Cc]64[Ll][Ee](?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])[Pp][Pp][Cc]64[Ll][Ee](?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )[Pp][Pp][Cc]64[Ll][Ee](?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])[Pp][Pp][Cc]64[Ll][Ee](?![A-Za-z0-9])'
 
   - label: arch:armv7l
     matcher:
-      title: '(?<![A-Za-z0-9])(?:[Aa][Rr][Mm]32|[Aa]rmv7l?|[Aa]rm[-_][Ll]inux|[Ll]inux[-_][Aa]rm)(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Aa][Rr][Mm]32|[Aa]rmv7l?|[Aa]rm[-_][Ll]inux|[Ll]inux[-_][Aa]rm)(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:[Aa][Rr][Mm]32|[Aa]rmv7l?|[Aa]rm[-_][Ll]inux|[Ll]inux[-_][Aa]rm)(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Aa][Rr][Mm]32|[Aa]rmv7l?|[Aa]rm[-_][Ll]inux|[Ll]inux[-_][Aa]rm)(?![A-Za-z0-9])'
 
   # ---------------------------------------------------------------------------------------------------
   # Test suite type, from the "<group>.<type>" part of the Jenkins job name (e.g. extended.openjdk_...)
   # ---------------------------------------------------------------------------------------------------
   - label: type:openjdk
     matcher:
-      title: '(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.openjdk(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.openjdk(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:sanity|extended|special|dev)\.openjdk(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.openjdk(?![A-Za-z0-9])'
 
   - label: type:functional
     matcher:
-      title: '(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.functional(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.functional(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:sanity|extended|special|dev)\.functional(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.functional(?![A-Za-z0-9])'
 
   - label: type:system
     matcher:
-      title: '(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.system(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.system(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:sanity|extended|special|dev)\.system(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.system(?![A-Za-z0-9])'
 
   - label: type:jck
     matcher:
-      title: '(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.jck(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.jck(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:sanity|extended|special|dev)\.jck(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.jck(?![A-Za-z0-9])'
 
   - label: type:perf
     matcher:
-      title: '(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.perf(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.perf(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:sanity|extended|special|dev)\.perf(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.perf(?![A-Za-z0-9])'
 
   - label: type:external
     matcher:
-      title: '(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.external(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.external(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:sanity|extended|special|dev)\.external(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.external(?![A-Za-z0-9])'
 
   # ---------------------------------------------------------------------------------------------------
   # JDK version: jdk17, JDK 17, openjdk17, jdk25u. A trailing digit never matches (jdk118, JDK-8312065),
@@ -122,34 +123,34 @@ labels:
   - label: JDK8
     matcher:
       title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?8u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?8u?(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?8u?(?![A-Za-z0-9])'
 
   - label: JDK11
     matcher:
       title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?11u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?11u?(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?11u?(?![A-Za-z0-9])'
 
   - label: JDK17
     matcher:
       title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?17u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?17u?(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?17u?(?![A-Za-z0-9])'
 
   - label: JDK21
     matcher:
       title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?21u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?21u?(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?21u?(?![A-Za-z0-9])'
 
   - label: JDK25
     matcher:
       title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?25u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?25u?(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?25u?(?![A-Za-z0-9])'
 
   - label: JDK26
     matcher:
       title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?26u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?26u?(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?26u?(?![A-Za-z0-9])'
 
   - label: JDK27
     matcher:
       title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?27u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?27u?(?![A-Za-z0-9])'
+      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?27u?(?![A-Za-z0-9])'
