@@ -87,7 +87,7 @@ def classify(rules, issue):
     return {
         'number': issue['number'],
         'title': title,
-        'url': issue.get('url', ''),
+        'url': issue.get('html_url') or issue.get('url', ''),
         'current': current,
         'proposed': proposed,
         'add': [label for label in proposed if label not in current],
@@ -226,6 +226,7 @@ def build_parser():
     mode.add_argument('--detail', action='store_true', help='dry-run: per-issue label diff and evidence')
     mode.add_argument('--report', metavar='FILE', help='write a Markdown verification report to FILE')
     mode.add_argument('--apply', action='store_true', help='add the proposed labels (changes GitHub issues)')
+    mode.add_argument('--event', metavar='FILE', help='evaluate a single GitHub issue event from FILE and apply labels')
     parser.add_argument('--repo', default=DEFAULT_REPO, help=f'default: {DEFAULT_REPO}')
     parser.add_argument('--config', default=DEFAULT_CONFIG, help=f'default: {DEFAULT_CONFIG}')
     parser.add_argument('--issues-file', help='read issues from a `gh issue list --json` file instead of GitHub')
@@ -238,6 +239,19 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     rules = load_config(args.config)
+
+    if args.event:
+        with open(args.event, encoding='utf-8') as f:
+            event = json.load(f)
+        issue = event.get('issue')
+        if not issue:
+            return 0
+        proposal = classify(rules, issue)
+        if not proposal:
+            return 0
+        repo_labels = fetch_repo_labels(args.repo)
+        return 1 if apply_labels(args.repo, [proposal], args.only, repo_labels) else 0
+
     issues = fetch_issues(args.repo, args.issues_file)
     candidates = classify_all(rules, issues)
 

@@ -141,3 +141,138 @@ class TestBackfill(TestCase):
         self.assertEqual({1, 22, 333}, backfill.parse_issue_numbers('#1, 22 333'))
         with self.assertRaises(Exception):
             backfill.parse_issue_numbers('abc')
+
+
+class TestEventMode(TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.config_path = os.path.join(self.temp_dir.name, 'labeler.yml')
+        with open(self.config_path, 'w', encoding='utf-8') as f:
+            f.write(CONFIG)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def write_event(self, data):
+        event_path = os.path.join(self.temp_dir.name, 'event.json')
+        with open(event_path, 'w', encoding='utf-8') as f:
+            json.dump(data, f)
+        return event_path
+
+    def test_opened_payload_with_template_gets_labels(self):
+        payload = {
+            "action": "opened",
+            "issue": {
+                "number": 42,
+                "title": "Foo.java FAILED on windows jdk21",
+                "body": "**Failing Test Info**\nTest Name: Foo",
+                "labels": [{"name": "bug"}],
+                "html_url": "https://github.com/o/r/issues/42"
+            }
+        }
+        event_file = self.write_event(payload)
+        
+        calls = []
+        def mock_run_gh(args):
+            calls.append(args)
+            if args[:2] == ['label', 'list']:
+                return json.dumps([{"name": "testFailure"}, {"name": "windows"}, {"name": "JDK21"}])
+            return ""
+
+        with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
+            with redirect_stdout(io.StringIO()):
+                code = backfill.main(['--event', event_file, '--config', self.config_path])
+        
+        self.assertEqual(0, code)
+        self.assertIn(['issue', 'edit', '42', '--repo', 'adoptium/aqa-tests', '--add-label', 'testFailure,windows,JDK21'], calls)
+
+    def test_non_failure_issue_gets_nothing(self):
+        payload = {
+            "action": "opened",
+            "issue": {
+                "number": 43,
+                "title": "Enhance windows reporting",
+                "body": "nothing",
+                "labels": [],
+                "html_url": "https://github.com/o/r/issues/43"
+            }
+        }
+        event_file = self.write_event(payload)
+        
+        calls = []
+        with patch.object(backfill, 'run_gh', side_effect=calls.append):
+            with redirect_stdout(io.StringIO()):
+                code = backfill.main(['--event', event_file, '--config', self.config_path])
+        
+        self.assertEqual(0, code)
+        self.assertEqual([], calls)
+
+    def test_payload_with_no_issue_exits_cleanly(self):
+        payload = {
+            "action": "completed",
+            "workflow_run": {}
+        }
+        event_file = self.write_event(payload)
+        
+        calls = []
+        with patch.object(backfill, 'run_gh', side_effect=calls.append):
+            code = backfill.main(['--event', event_file, '--config', self.config_path])
+        
+        self.assertEqual(0, code)
+        self.assertEqual([], calls)
+
+    def test_existing_labels_not_duplicated(self):
+        payload = {
+            "action": "opened",
+            "issue": {
+                "number": 44,
+                "title": "Foo.java FAILED on windows jdk21",
+                "body": "**Failing Test Info**\nTest Name: Foo",
+                "labels": [{"name": "testFailure"}, {"name": "bug"}],
+                "html_url": "https://github.com/o/r/issues/44"
+            }
+        }
+        event_file = self.write_event(payload)
+        
+        calls = []
+        def mock_run_gh(args):
+            calls.append(args)
+            if args[:2] == ['label', 'list']:
+                return json.dumps([{"name": "testFailure"}, {"name": "windows"}, {"name": "JDK21"}])
+            return ""
+
+        with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
+            with redirect_stdout(io.StringIO()):
+                code = backfill.main(['--event', event_file, '--config', self.config_path])
+        
+        self.assertEqual(0, code)
+        # Should only add windows and JDK21 since testFailure already exists
+        self.assertIn(['issue', 'edit', '44', '--repo', 'adoptium/aqa-tests', '--add-label', 'windows,JDK21'], calls)
+
+    def test_label_missing_from_repo_is_skipped(self):
+        payload = {
+            "action": "opened",
+            "issue": {
+                "number": 45,
+                "title": "Foo.java FAILED on windows jdk21",
+                "body": "**Failing Test Info**\nTest Name: Foo",
+                "labels": [],
+                "html_url": "https://github.com/o/r/issues/45"
+            }
+        }
+        event_file = self.write_event(payload)
+        
+        calls = []
+        def mock_run_gh(args):
+            calls.append(args)
+            if args[:2] == ['label', 'list']:
+                return json.dumps([{"name": "testFailure"}, {"name": "JDK21"}]) # windows missing
+            return ""
+
+        with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
+            with redirect_stdout(io.StringIO()), patch('sys.stderr', new=io.StringIO()):
+                code = backfill.main(['--event', event_file, '--config', self.config_path])
+        
+        self.assertEqual(0, code)
+        # Should only add testFailure and JDK21
+        self.assertIn(['issue', 'edit', '45', '--repo', 'adoptium/aqa-tests', '--add-label', 'testFailure,JDK21'], calls)

@@ -10,30 +10,37 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Adds labels (testFailure, OS, architecture, test suite type, JDK version) to issues and pull requests
-# using the rules in .github/labeler.yml. Labels are only added, never removed.
-#
-# The action reads .github/labeler.yml through the GitHub API, so this workflow deliberately has no
-# checkout step: pull_request_target runs with a write token and must never execute pull request code.
+# Adds labels (testFailure, OS, architecture, test suite type, JDK version) to issues
+# using a custom Python script that reuses the robust backfill classification logic.
+# Evaluates .github/labeler.yml regex rules in a secure gated workflow.
 name: Labeler
 
 on:
   issues:
-    types: [opened, edited, reopened]
-  issue_comment:
-    types: [created, edited]
-  pull_request_target:
+    types: [opened, reopened]
 
 permissions:
   contents: read
   issues: write
-  pull-requests: write
 
 jobs:
   labeler:
     runs-on: ubuntu-latest
     steps:
-      - name: Label issues and pull requests
-        uses: fuxingloh/multi-labeler@bcd50af464202999e57f556b4aefcf05a34abf85 # v5.0.0
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          config-path: .github/labeler.yml
+          python-version: "3.14"
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: |
+          pip install --require-hashes -r scripts/labeler/requirements.txt
+
+      - name: Run labeler script
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/labeler/backfill_test_failure_labels.py --event "$GITHUB_EVENT_PATH"
