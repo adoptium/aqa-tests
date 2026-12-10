@@ -157,7 +157,7 @@ Parameters applied to all test jobs unless overridden:
 | `JDK_REPO` | JDK source repository URL | `"https://github.com/adoptium/temurin-build"` |
 | `JDK_BRANCH` | JDK source branch | `"master"` |
 | `OPENJ9_BRANCH` | OpenJ9 branch (for openj9 variant) | `"main"` |
-| `VENDOR_TEST_REPOS` | Vendor-specific test repository | `"git@github.ibm.com:runtimes/test.git"` |
+| `VENDOR_TEST_REPOS` | Vendor-specific test repository | `"https://github.ibm.com/runtimes/test.git"` |
 | `VENDOR_TEST_BRANCHES` | Vendor test branch | `"master"` |
 | `VENDOR_TEST_DIRS` | Vendor test directories | `"functional"` |
 | `LABEL` | Jenkins node label requirement | `"ci.role.test.repro"` |
@@ -191,7 +191,7 @@ Override settings for specific test targets:
     },
     "jck": {
         "KEEP_REPORTDIR": true,
-        "VENDOR_TEST_REPOS": "git@github.ibm.com:runtimes/jck.git",
+        "VENDOR_TEST_REPOS": "https://github.ibm.com/runtimes/jck.git",
         "VENDOR_TEST_BRANCHES": "main",
         "VENDOR_TEST_DIRS": "jck"
     },

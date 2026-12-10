@@ -332,6 +332,11 @@ timestamps{
         }
 
     } else {
+        // Initialize testStatus/jobStatus here — before any node acquisition — so the
+        // catch block always has valid values even if the job is aborted in the queue
+        // before runTest() (which also sets them) is ever entered.
+        env.testStatus = 'NOT_RUN'
+        env.jobStatus  = 'SUCCESS'
         if (PLATFORM_MAP.containsKey(params.PLATFORM)) {
             env.EXTRA_OPTIONS = params.EXTRA_OPTIONS ? params.EXTRA_OPTIONS : ""
             env.BUILD_LIST = params.BUILD_LIST ? params.BUILD_LIST : ""
@@ -400,129 +405,141 @@ timestamps{
             println "SPEC: ${SPEC}"
             println "Specified LABEL: ${LABEL}"
 
-            stage('Queue') {
-                // Queue & provisioning logic:
-                //  - Construct the correct required "Provisioning LABEL" based on static (ci.role.test) or
-                //    dynamic (ci.agent.dynamic) requirement from the users params and the "Specified LABEL"
-                //  - Then do a "online" check for the resulting "Provisioning LABEL" in case ALL nodes are "Down/Disconnected"
-                //  - Then do the node("Provisioning LABEL") provision request to Jenkins
+            try {
+                stage('Queue') {
+                    // Queue & provisioning logic:
+                    //  - Construct the correct required "Provisioning LABEL" based on static (ci.role.test) or
+                    //    dynamic (ci.agent.dynamic) requirement from the users params and the "Specified LABEL"
+                    //  - Then do a "online" check for the resulting "Provisioning LABEL" in case ALL nodes are "Down/Disconnected"
+                    //  - Then do the node("Provisioning LABEL") provision request to Jenkins
 
-                // If CLOUD_PROVIDER is set, use the supported virtual agent.
-                def dynamicAgents = PLATFORM_MAP[params.PLATFORM]["DynamicAgents"] ? PLATFORM_MAP[params.PLATFORM]["DynamicAgents"] : []
-                println "dynamicAgents: ${dynamicAgents}"
-                if ((CLOUD_PROVIDER != null && CLOUD_PROVIDER in dynamicAgents) || dockerAgents) {
-                        // DynamicAgents and DockerAgents shouldn't contain the same label
-                        if (CLOUD_PROVIDER != null && CLOUD_PROVIDER in dynamicAgents) {
-                            if (CLOUD_PROVIDER == "EBC") {
-                                try {
-                                    timeout(time: 120, unit: 'MINUTES') {
-                                        def dynamicMachineLabel = getEBCNode()
-                                        node(dynamicMachineLabel) {
-                                            echo "EBC node ${dynamicMachineLabel} is ready"
+                    // If CLOUD_PROVIDER is set, use the supported virtual agent.
+                    def dynamicAgents = PLATFORM_MAP[params.PLATFORM]["DynamicAgents"] ? PLATFORM_MAP[params.PLATFORM]["DynamicAgents"] : []
+                    println "dynamicAgents: ${dynamicAgents}"
+                    if ((CLOUD_PROVIDER != null && CLOUD_PROVIDER in dynamicAgents) || dockerAgents) {
+                            // DynamicAgents and DockerAgents shouldn't contain the same label
+                            if (CLOUD_PROVIDER != null && CLOUD_PROVIDER in dynamicAgents) {
+                                if (CLOUD_PROVIDER == "EBC") {
+                                    try {
+                                        timeout(time: 120, unit: 'MINUTES') {
+                                            def dynamicMachineLabel = getEBCNode()
+                                            node(dynamicMachineLabel) {
+                                                echo "EBC node ${dynamicMachineLabel} is ready"
+                                            }
+                                            LABEL = dynamicMachineLabel
+                                            echo "Using EBC node ${LABEL}..."
                                         }
-                                        LABEL = dynamicMachineLabel
-                                        echo "Using EBC node ${LABEL}..."
+                                    } catch (Exception e) {
+                                        echo 'Exception: ' + e.toString()
+                                        echo "Cannot launch EBC node ..."
+                                        echo "Use static node ${LABEL}..."
+                                        this.@CLOUD_PROVIDER = ''
                                     }
-                                } catch (Exception e) {
-                                    echo 'Exception: ' + e.toString()
-                                    echo "Cannot launch EBC node ..."
-                                    echo "Use static node ${LABEL}..."
-                                    this.@CLOUD_PROVIDER = ''
-                                }
 
-                            } else {
-                                // We have a Cloud provider, so augment ci.role.test with ci.agent.dynamic
-                                // Note: if ci.role.test is not present then a specific LABEL has been specified by the user
-                                //       probably a specific node etc, so do not augment ci.agent.dynamic as user is being specific..
-                                if (LABEL.contains("ci.role.test&&")) {
-                                    LABEL = LABEL.minus("ci.role.test&&")
-                                    
-                                    // Cycle between cloud provider templates if configured
-                                    if (CLOUD_PROVIDER && PLATFORM_MAP[params.PLATFORM]["DynamicAgents"]?.contains(CLOUD_PROVIDER)) {
-                                        LABEL = selectCloudProviderTemplate(CLOUD_PROVIDER, PLATFORM_MAP[params.PLATFORM], LABEL)
-                                    }
-                                    
-                                    // Combine Static & Dynamic selection
-                                    LABEL += '&&(ci.role.test||ci.agent.dynamic)'
-                                    println "Added dynamic agent, nodeLabel: '${LABEL}', dynamicLabel: '${CLOUD_PROVIDER}'"
                                 } else {
-                                    println "User specific non ci.role.test LABEL specified so not adding '${CLOUD_PROVIDER}' dynamic agent, specified LABEL: '${LABEL}'"
+                                    // We have a Cloud provider, so augment ci.role.test with ci.agent.dynamic
+                                    // Note: if ci.role.test is not present then a specific LABEL has been specified by the user
+                                    //       probably a specific node etc, so do not augment ci.agent.dynamic as user is being specific..
+                                    if (LABEL.contains("ci.role.test&&")) {
+                                        LABEL = LABEL.minus("ci.role.test&&")
+                                        
+                                        // Cycle between cloud provider templates if configured
+                                        if (CLOUD_PROVIDER && PLATFORM_MAP[params.PLATFORM]["DynamicAgents"]?.contains(CLOUD_PROVIDER)) {
+                                            LABEL = selectCloudProviderTemplate(CLOUD_PROVIDER, PLATFORM_MAP[params.PLATFORM], LABEL)
+                                        }
+                                        
+                                        // Combine Static & Dynamic selection
+                                        LABEL += '&&(ci.role.test||ci.agent.dynamic)'
+                                        println "Added dynamic agent, nodeLabel: '${LABEL}', dynamicLabel: '${CLOUD_PROVIDER}'"
+                                    } else {
+                                        println "User specific non ci.role.test LABEL specified so not adding '${CLOUD_PROVIDER}' dynamic agent, specified LABEL: '${LABEL}'"
+                                    }
                                 }
+                            } else if (CLOUD_PROVIDER != null && CLOUD_PROVIDER in dockerAgents) {
+                                dockerAgentLabel = CLOUD_PROVIDER
+                            } else if (dockerAgents.size() >= 1) {
+                                dockerAgentLabel = dockerAgents[0]
                             }
-                        } else if (CLOUD_PROVIDER != null && CLOUD_PROVIDER in dockerAgents) {
-                            dockerAgentLabel = CLOUD_PROVIDER
-                        } else if (dockerAgents.size() >= 1) {
-                            dockerAgentLabel = dockerAgents[0]
-                        }
-                        if (!dockerAgentLabel.equals('')) {
-                            if (dockerAgentLabel.equals('default') && SPEC.equals('linux_riscv64')) {
-                                LABEL = LABEL.minus("&&hw.arch.riscv")
-                                LABEL += '&&hw.arch.x86'
-                                if (!LABEL.contains('&&sw.tool.docker')) {
-                                    LABEL += '&&sw.tool.docker'
+                            if (!dockerAgentLabel.equals('')) {
+                                if (dockerAgentLabel.equals('default') && SPEC.equals('linux_riscv64')) {
+                                    LABEL = LABEL.minus("&&hw.arch.riscv")
+                                    LABEL += '&&hw.arch.x86'
+                                    if (!LABEL.contains('&&sw.tool.docker')) {
+                                        LABEL += '&&sw.tool.docker'
+                                    }
                                 }
+                                println "Starting run test on docker node, nodeLabel: '${LABEL}', dockerAgentLabel: '${dockerAgentLabel}'"
                             }
-                            println "Starting run test on docker node, nodeLabel: '${LABEL}', dockerAgentLabel: '${dockerAgentLabel}'"
-                        }
-                }
+                    }
 
-                println "Provisioning LABEL: ${LABEL}"
+                    println "Provisioning LABEL: ${LABEL}"
 
-                // Now check if the provisioning LABEL nodes are all "OFFLINE" ?
-                //   This is to prevent a permanent hang through incorrect label, or the nodes are simply all down!
-                // Wait up to ACTIVE_NODE_TIMEOUT for one to come online
-                // They could come online either through:
-                //   - Admin brings a "static" node online
-                //   - "Cloud" provider dynamic "plugin" provisions a node
-                // Note: Skip ACTIVE_NODE_TIMEOUT check for dynamic agents (ci.agent.dynamic), as they are
-                //   provisioned on-demand by the cloud provider and there may be no "online" nodes initially.
-                //   Azure dynamic agent pools are shared across architectures so wait times can be hours
-                //   when the pool is exhausted by concurrent pipelines.
-                if (!LABEL.contains("ci.agent.dynamic") && !areNodesWithLabelOnline(LABEL)) {
-                    int ACTIVE_NODE_TIMEOUT = params.ACTIVE_NODE_TIMEOUT ? params.ACTIVE_NODE_TIMEOUT.toInteger() : 15
-                    timeout(ACTIVE_NODE_TIMEOUT) {
-                        // If there is available node before timeout
-                        node(LABEL) {
-                            echo "Found a node with label (${LABEL}) as : ${env.NODE_NAME}"
+                    // Now check if the provisioning LABEL nodes are all "OFFLINE" ?
+                    //   This is to prevent a permanent hang through incorrect label, or the nodes are simply all down!
+                    // Wait up to ACTIVE_NODE_TIMEOUT for one to come online
+                    // They could come online either through:
+                    //   - Admin brings a "static" node online
+                    //   - "Cloud" provider dynamic "plugin" provisions a node
+                    // Note: Skip ACTIVE_NODE_TIMEOUT check for dynamic agents (ci.agent.dynamic), as they are
+                    //   provisioned on-demand by the cloud provider and there may be no "online" nodes initially.
+                    //   Azure dynamic agent pools are shared across architectures so wait times can be hours
+                    //   when the pool is exhausted by concurrent pipelines.
+                    if (!LABEL.contains("ci.agent.dynamic") && !areNodesWithLabelOnline(LABEL)) {
+                        int ACTIVE_NODE_TIMEOUT = params.ACTIVE_NODE_TIMEOUT ? params.ACTIVE_NODE_TIMEOUT.toInteger() : 15
+                        timeout(ACTIVE_NODE_TIMEOUT) {
+                            // If there is available node before timeout
+                            node(LABEL) {
+                                echo "Found a node with label (${LABEL}) as : ${env.NODE_NAME}"
+                            }
                         }
                     }
-                }
 
-                if (params.RELATED_NODES) {
-                    if (areNodesWithLabelOnline(params.RELATED_NODES)) {
-                        timeout(activity: true, time: 1, unit: 'HOURS'){
-                            node(params.RELATED_NODES) {
-                            echo "On RELATED_NODES: ${params.RELATED_NODES}"
-                            env.AGENT_NODE = "${NODE_NAME}"
-                            node(LABEL) {
-                                echo "On main node"
-                                runTest()
-                                echo "Done with main node"
+                    if (params.RELATED_NODES) {
+                        if (areNodesWithLabelOnline(params.RELATED_NODES)) {
+                            timeout(activity: true, time: 1, unit: 'HOURS'){
+                                node(params.RELATED_NODES) {
+                                echo "On RELATED_NODES: ${params.RELATED_NODES}"
+                                env.AGENT_NODE = "${NODE_NAME}"
+                                node(LABEL) {
+                                    echo "On main node"
+                                    runTest()
+                                    echo "Done with main node"
+                                    }
+                                    echo "Done with RELATED_NODES: ${params.RELATED_NODES}"
                                 }
-                                echo "Done with RELATED_NODES: ${params.RELATED_NODES}"
                             }
+                        } else {
+                            assert false : "Cannot find RELATED_NODES: ${params.RELATED_NODES}."
                         }
                     } else {
-                        assert false : "Cannot find RELATED_NODES: ${params.RELATED_NODES}."
-                    }
-                } else {
-                    node(LABEL) {
-                        runTest()
+                        node(LABEL) {
+                            runTest()
+                        }
                     }
                 }
+            } catch (Exception e) {
+                // Node acquisition / ACTIVE_NODE_TIMEOUT / provisioning failures happen before runTest() is entered,
+                // so runTest()'s own handler never sees them. Apply the same status handling so an abort while queued
+                // or an offline-node timeout updates env.jobStatus instead of leaving it at SUCCESS, then rethrow:
+                // jenkinsfile is not loaded yet, so the rerun/parallel handling below must not run.
+                handleTestException(e)
+                throw e
             }
-            env.SETUP_LABEL = params.SETUP_LABEL ?: "ci.role.test"
-            if (env.PARALLEL == 'None' && env.jobStatus == 'UNSTABLE') {
-                jenkinsfile.triggerRerunJob(env.jobStatus)
-            } else if ( env.PARALLEL != 'None' && currentBuild.result != 'FAILURE') {
+
+            env.SETUP_LABEL = params.SETUP_LABEL ?: "worker || (ci.role.test&&hw.arch.x86&&sw.os.linux)"
+            if (env.PARALLEL == 'None' && env.testStatus == 'UNSTABLE') {
+                jenkinsfile.triggerRerunJob(env.jobStatus, env.testStatus)
+            } else if ( env.PARALLEL != 'None' && currentBuild.result != 'FAILURE' && currentBuild.result != 'ABORTED') {
                 def parallelResults = jenkinsfile.runParallelTests()
-                if ( parallelResults.jobStatus != 'SUCCESS' ) {
-					jenkinsfile.triggerRerunJob(parallelResults.jobStatus, parallelResults.jobParams)
+                if ( parallelResults.testStatus != 'SUCCESS' ) {
+                    jenkinsfile.triggerRerunJob(parallelResults.jobStatus, parallelResults.testStatus, parallelResults.jobParams, parallelResults.infraJobStatus)
                 } else {
-                    currentBuild.result = 'SUCCESS'
+                    currentBuild.result = env.jobStatus
+                    jenkinsfile.annotateInfraFailure('SUCCESS', env.jobStatus)
                 }
             } else {
                 currentBuild.result = env.jobStatus
+                jenkinsfile.annotateInfraFailure(env.testStatus, env.jobStatus)
             }
         } else {
             assert false : "Cannot find key PLATFORM: ${params.PLATFORM} in PLATFORM_MAP: ${PLATFORM_MAP}."
@@ -531,6 +548,9 @@ timestamps{
 }
 
 def runTest() {
+    // Initialize testStatus early so that even jobs that fail before setupEnv()
+    // (e.g. git clone timeout) export a defined testStatus via build variables.
+    env.testStatus = 'NOT_RUN'
     try {
         def retry_count = 0
         def sleep_time = 180
@@ -554,6 +574,7 @@ def runTest() {
                     sleep(sleep_time)
                 }
                 retry_count++
+                terminateLeftoverTestProcesses(SCM_GIT_REPO_VAL, SCM_GIT_BRANCH)
                 timeout(time: 1, unit: 'HOURS') {
                     forceCleanWS()
                 }
@@ -570,6 +591,7 @@ def runTest() {
                     sleep(sleep_time)
                 }
                 retry_count++
+                terminateLeftoverTestProcesses(gitConfig.getUrl(), scm.branches[0].name)
                 timeout(time: 1, unit: 'HOURS') {
                     forceCleanWS()
                 }
@@ -621,15 +643,7 @@ def runTest() {
             jenkinsfile.testBuild()
         }
     } catch (Exception e) {
-        println("Exception: " + e.toString())
-        // build result may not be updated correctly at the moment (see https://issues.jenkins.io/browse/JENKINS-56402)
-        // if there is an exception, set currentBuild.result to ABORTED/FAILURE
-        if (e.toString().contains("FlowInterruptedException")) {
-            currentBuild.result = 'ABORTED'
-        } else {
-            currentBuild.result = 'FAILURE'
-        }
-
+        handleTestException(e)
     } finally {
         if (params.SLACK_CHANNEL) {
             timeout(time: 5, unit: 'MINUTES') {
@@ -654,6 +668,65 @@ def runTest() {
         }
         if (CLOUD_PROVIDER == "EBC") {
                 freeEBCNode()
+        }
+    }
+}
+
+// Shared status handling for an exception raised while provisioning or running a test job. Called from
+// runTest() and from the node acquisition (Queue stage), which runs before runTest() is entered.
+def handleTestException(Exception e) {
+    println("Exception: " + e.toString())
+    // if there is an exception, set currentBuild.result to ABORTED/FAILURE
+    if (e.toString().contains("FlowInterruptedException")) {
+        currentBuild.result = 'ABORTED'
+    } else {
+        currentBuild.result = 'FAILURE'
+    }
+    // build result may not be updated correctly at the moment (see https://issues.jenkins.io/browse/JENKINS-56402)
+    // For any exception (abort, timeout, cleanWs, git clone, etc.), degrade env.jobStatus but
+    // preserve env.testStatus. annotateInfraFailure() will only fire a badge when
+    // jobStatus is worse than testStatus, so only genuine infra-after-tests cases are annotated.
+    // Guard: if setupEnv() ran (testStatus='SUCCESS') but no test results were collected
+    // (ITER_COUNT == 0), reset to NOT_RUN so no badge falsely claims tests passed.
+    // env variables are always strings in Jenkins — never assign null or it becomes
+    // the literal string "null", which passes the `if (env.testStatus)` truthiness
+    // check and renders as '? null' in getTestStatusLabel().
+    if ((env.ITER_COUNT ?: '0').toInteger() == 0 && env.testStatus == 'SUCCESS') {
+        env.testStatus = 'NOT_RUN'
+    }
+    env.jobStatus = currentBuild.result
+    // When jenkinsfile is not loaded yet (abort/timeout while queued, during git clone, etc.), the
+    // annotateInfraFailure() call below is skipped, so resolve the NOT_RUN / NOT_FINISHED placeholder here
+    // the same way annotateInfraFailure() Case B does. A finished job never leaves a placeholder, and this
+    // keeps the leaf job consistent with the parent (aqaTestPipeline), which also maps it to ABORTED/FAILURE.
+    if (jenkinsfile == null && (env.testStatus == 'NOT_RUN' || env.testStatus == 'NOT_FINISHED')) {
+        env.testStatus = (env.jobStatus == 'ABORTED') ? 'ABORTED' : 'FAILURE'
+    }
+    // Write TEST EXECUTE STATUS to the build description when post() was never reached
+    // (e.g. git clone timeout, early abort before testExecution(), abort while queued).
+    // Do NOT pass jobStatus here — the inline warning is always added by
+    // annotateInfraFailure() below, which is the single source for it in both
+    // the early-failure path and the post()-ran-then-cleanWs-threw path.
+    // Guard against double-write: post() runs in testExecution()'s finally so if
+    // cleanWs throws *after* post() the header is already present.
+    if (env.testStatus && !(currentBuild.description?.contains('TEST EXECUTE STATUS:'))) {
+        try {
+            // Leaf jobs show test status only; JENKINS JOB STATUS is for parent jobs (PARALLEL != 'None').
+            def isParent = (env.PARALLEL ?: 'None') != 'None'
+            def desc = (jenkinsfile != null)
+                ? jenkinsfile.getTestStatusDescription(env.testStatus, isParent ? env.jobStatus : null)
+                : "<font color='grey'><big><b>— ${env.testStatus}</b></big></font>" + (isParent ? "&nbsp;&nbsp;&nbsp;JENKINS JOB STATUS: <font color='grey'><big><b>— ${env.jobStatus}</b></big></font>" : "")
+            currentBuild.description = "TEST EXECUTE STATUS: ${desc}<br/><br/>" + (currentBuild.description ?: "")
+            println("TEST EXECUTE STATUS: ${env.testStatus} (job status: ${env.jobStatus})")
+        } catch (Exception descEx) {
+            println("Warning: could not set TEST EXECUTE STATUS description: ${descEx}")
+        }
+    }
+    if (env.testStatus && jenkinsfile != null) {
+        try {
+            jenkinsfile.annotateInfraFailure(env.testStatus, env.jobStatus)
+        } catch (Exception annotateEx) {
+            println("Warning: could not annotate infra failure: ${annotateEx}")
         }
     }
 }
@@ -716,6 +789,63 @@ def checkErrors(errorList) {
 }
 
 
+// Terminate leftover test processes from a previous run that may hold locks on workspace files
+// (e.g. on Windows) before cleaning the workspace.
+// Only does work when the workspace is dirty (aqa-tests dir exists); a clean workspace has nothing left behind.
+// A failed cleanWs can delete aqa-tests/terminateTestProcesses.sh while leaving a locked TKG/output_*
+// subtree and its owning process behind, so a missing script does not mean no processes remain.
+// In that case fetch a trusted copy of the script from the repo/branch being tested into the
+// workspace's tmp dir (<workspace>@tmp, which cleanWs does not touch) and run that copy instead.
+def terminateLeftoverTestProcesses(String repoUrl, String branch) {
+    try {
+        if (!fileExists('aqa-tests') && !fileExists('jdkbinary')) {
+            return
+        }
+        echo "PROCESSCATCH: Terminating any hung/left over test processes before cleaning workspace:"
+        def scriptPath = 'aqa-tests/terminateTestProcesses.sh'
+        if (!fileExists(scriptPath)) {
+            // The job template configures the scm url/branch as build parameter references
+            // (e.g. ${ADOPTOPENJDK_REPO}/${ADOPTOPENJDK_BRANCH}); the scm object returns them unexpanded,
+            // so resolve them before passing to git. Do this before normalizing the branch.
+            def resolvedRepo = resolveParamRefs(repoUrl)
+            // scm branch can be "*/master"; git fetch needs "master"
+            def ref = resolveParamRefs(branch).replaceFirst('^\\*/', '')
+            echo "${scriptPath} is missing from the dirty workspace, fetching a copy from ${resolvedRepo} ${ref}"
+            def tmpDir = pwd(tmp: true).replace('\\', '/') + '/terminateTestProcesses'
+            def fetchRc = timeout(time: 1, unit: 'HOURS') { sh(script: "mkdir -p ${shQuote(tmpDir)} && cd ${shQuote(tmpDir)} && git init -q . && git fetch -q --depth 1 ${shQuote(resolvedRepo)} ${shQuote(ref)} && git show FETCH_HEAD:terminateTestProcesses.sh > terminateTestProcesses.sh", returnStatus: true)}
+            if (fetchRc != 0) {
+                echo "rc = ${fetchRc}, Unable to fetch terminateTestProcesses.sh, skip terminating processes."
+                return
+            }
+            scriptPath = "${tmpDir}/terminateTestProcesses.sh"
+        }
+        def statusCode = sh(script: "sh ${shQuote(scriptPath)} ${env.USER} 2>&1", returnStatus: true)
+        if (statusCode != 0) {
+            echo "rc = ${statusCode}, Unable to terminate all processes."
+        }
+    } catch (Exception e) {
+        // Do not swallow build aborts; let runTest() handle the interruption and stop
+        if (e.toString().contains("FlowInterruptedException")) {
+            throw e
+        }
+        echo 'Exception: ' + e.toString()
+    }
+}
+
+// Expand ${PARAM} references in value using the build parameters
+def resolveParamRefs(String value) {
+    def resolved = value
+    params.each { k, v ->
+        resolved = resolved.replace('${' + k + '}', v == null ? '' : v.toString())
+    }
+    return resolved
+}
+
+// Single-quote a value for safe use as one shell argument
+def shQuote(String value) {
+    return "'" + value.replace("'", "'\\''") + "'"
+}
+
 def forceCleanWS() {
     def retry_count = 0
     def max_retries = 3
@@ -733,7 +863,7 @@ def forceCleanWS() {
             //cleanWs has issue to delete workspace that contains non-ASCII filename in TKG output https://issues.jenkins.io/browse/JENKINS-33478
             //cannot delete workspace directly. Otherwise, Jenkins job will abort due to missing workspace
             dir (env.WORKSPACE) {
-                echo "Force clean Workspace at ${pwd()}"
+                echo "Force clean Workspace at ${env.WORKSPACE}"
                 sh "rm -rf aqa-tests/TKG"
             }
             // call cleanWs() again

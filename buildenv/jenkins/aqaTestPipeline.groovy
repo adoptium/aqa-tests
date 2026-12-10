@@ -67,6 +67,21 @@ def getResultBadgeUrl(result) {
     return "${env.JENKINS_URL}buildStatus/icon?status=${entry.text}&color=${entry.color}"
 }
 
+// Returns a badge URL for test-only status using the same embeddable-build-status
+// pill style as getResultBadgeUrl(), but with label 'tests' instead of 'build'.
+def getTestStatusBadgeUrl(status) {
+    def statusMap = [
+        'SUCCESS'  : [text: 'passing',  color: 'brightgreen'],
+        'UNSTABLE' : [text: 'unstable', color: 'yellow'],
+        'FAILURE'  : [text: 'failing',  color: 'red'],
+        'ABORTED'  : [text: 'aborted',  color: 'lightgrey'],
+        'NOT_FINISHED'  : [text: 'not_finished',  color: 'lightgrey'],
+        'NOT_RUN': [text: 'not_run',  color: 'lightgrey'],
+    ]
+    def entry = statusMap[status] ?: [text: 'unknown', color: 'lightgrey']
+    return "${env.JENKINS_URL}buildStatus/icon?subject=tests&status=${entry.text}&color=${entry.color}"
+}
+
 timestamps {
     currentBuild.description = (currentBuild.description) ? currentBuild.description + "<br>" : ""
     JDK_VERSIONS.each { JDK_VERSION ->
@@ -332,11 +347,23 @@ def triggerChildJob(TEST_JOB_NAME, childParams) {
             def buildId      = downstreamJob.getNumber()
             def childBuildUrl = "${env.JENKINS_URL}job/${TEST_JOB_NAME}/${buildId}"
             def badgeUrl     = "${childBuildUrl}/badge/icon"
+            // testStatus is set by JenkinsfileBase and reflects test-only outcome.
+            // Fall back to 'NOT_RUN' (not the job result) so the tests badge is
+            // never silently inflated by an infra failure on the downstream job.
+            // Note: Jenkins env vars are always strings; guard against the literal
+            // string "null" that results from assigning null to an env var.
+            def rawTestStatus = downstreamJob.getBuildVariables()["testStatus"]
+            def childTestStatus = (rawTestStatus && rawTestStatus != 'null') ? rawTestStatus : 'NOT_RUN'
+            // NOT_RUN / NOT_FINISHED are transient; a finished job that still reports them never produced
+            // a test result, so show FAILURE (ABORTED if the job was aborted).
+            if (rawTestStatus && rawTestStatus != 'null' && (childTestStatus == 'NOT_RUN' || childTestStatus == 'NOT_FINISHED')) {
+                childTestStatus = (downstreamJobResult == 'ABORTED') ? 'ABORTED' : 'FAILURE'
+            }
+            def testBadgeUrl = getTestStatusBadgeUrl(childTestStatus)
             currentBuild.description += """
                 <p>${TEST_JOB_NAME}/${buildId}:
-                <a href="${childBuildUrl}">
-                    <img src="${badgeUrl}" />
-                </a>
+                <a href="${childBuildUrl}"><img src="${testBadgeUrl}" /></a>
+                <a href="${childBuildUrl}"><img src="${badgeUrl}" /></a>
                 </p>
             """
             if (downstreamJobResult == 'SUCCESS' || downstreamJobResult == 'UNSTABLE') {
@@ -713,6 +740,7 @@ def remoteTriggerTemurinJCK (jobJdkVersion, jobPlatforms) {
                 // SETUP_JCK_RUN is true for release builds
                 def setupJckRun = isReleaseBuild ? "true" : (config.SETUP_JCK_RUN ? "true" : "false")
                 def autoAqaGen = AUTO_AQA_GEN ? "true" : "false"
+                def timeLimit = config.TIME_LIMIT
                 
                 // Build display name
                 def displayName = params.PIPELINE_DISPLAY_NAME ?: "${params.BUILD_TYPE} : jdk${jobJdkVersion} : ${platform} : ${target}"
@@ -741,7 +769,8 @@ def remoteTriggerTemurinJCK (jobJdkVersion, jobPlatforms) {
                     MapParameter(name: 'RERUN_ITERATIONS', value: rerunIterations),
                     MapParameter(name: 'RERUN_FAILURE', value: rerunFailure),
                     MapParameter(name: 'EXTRA_OPTIONS', value: extraOptions),
-                    MapParameter(name: 'SETUP_JCK_RUN', value: setupJckRun)
+                    MapParameter(name: 'SETUP_JCK_RUN', value: setupJckRun),
+                    MapParameter(name: 'TIME_LIMIT', value: timeLimit)
                 ]
                 
                 // Add LABEL if specified
@@ -787,6 +816,7 @@ def remoteTriggerTemurinJCK (jobJdkVersion, jobPlatforms) {
                     RERUN_FAILURE: rerunFailure,
                     EXTRA_OPTIONS: extraOptions,
                     SETUP_JCK_RUN: setupJckRun,
+                    TIME_LIMIT: timeLimit,
                     VARIANT: 'temurin',
                     BUILD_TYPE: params.BUILD_TYPE
                 ]
@@ -917,7 +947,8 @@ def remoteTriggerTemurinJCKDirect() {
                 MapParameter(name: 'RERUN_ITERATIONS', value: (params.RERUN_ITERATIONS ?: '1').toString()),
                 MapParameter(name: 'RERUN_FAILURE', value: (params.RERUN_FAILURE ?: 'true').toString()),
                 MapParameter(name: 'EXTRA_OPTIONS', value: (params.EXTRA_OPTIONS ?: '').toString()),
-                MapParameter(name: 'SETUP_JCK_RUN', value: (params.SETUP_JCK_RUN ?: 'false').toString())
+                MapParameter(name: 'SETUP_JCK_RUN', value: (params.SETUP_JCK_RUN ?: 'false').toString()),
+                MapParameter(name: 'TIME_LIMIT', value: (params.TIME_LIMIT ?: TIME_LIMIT).toString())
             ]
             
             // Add LABEL if specified
@@ -963,6 +994,7 @@ def remoteTriggerTemurinJCKDirect() {
                 RERUN_FAILURE: params.RERUN_FAILURE ?: 'true',
                 EXTRA_OPTIONS: params.EXTRA_OPTIONS ?: '',
                 SETUP_JCK_RUN: params.SETUP_JCK_RUN ?: 'false',
+                TIME_LIMIT: params.TIME_LIMIT ?: TIME_LIMIT,
                 VARIANT: 'temurin',
                 BUILD_TYPE: params.BUILD_TYPE
             ]
