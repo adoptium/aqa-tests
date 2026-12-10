@@ -24,13 +24,16 @@
 # their default branch, before the central repository is processed.
 #
 # Release types:
-#   type     expected months                     base branch (default)         tag other repos   update testenv
-#   feature  March, September                    master                        yes               yes
-#   cpu      January, April, July, October       master                        yes               yes
-#   cspu     Feb, May, Jun, Aug, Nov, (Dec)      previous CPU branch (required) no                no
+#   type     months to run this workflow         base branch (default)         tag other repos   update testenv
+#   feature  Jan, Feb, Jul, Aug                  master                        yes               yes
+#   cpu      Dec, Mar, Jun, Aug, Sep             master                        yes               yes
+#   cspu     Jan, Apr, May, Jul, Oct, Nov        previous CPU branch (required) no                no
 #   ifix     any time                            most recent release branch    no                no
 # "tag other repos" and "update testenv" can be overridden with the inputs below.
-# A release type run outside its expected months only produces a warning.
+# The workflow is run 6 to 7 weeks before the release, which is usually in the third week
+# of the release month (e.g. a January CPU is prepared in December), so the months above
+# are the month before the release month. A release type run outside these months only
+# produces a warning.
 
 name: Release AQAvit
 
