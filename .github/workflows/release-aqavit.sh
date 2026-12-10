@@ -55,10 +55,13 @@ if [[ ! "$TAG" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
   echo "::error::'${TAG}' is not a valid tag; expected a version such as v1.0.16 or v1.0.14.1"; exit 1
 fi
 
+# "expected" lists the months in which this workflow is normally run. It is run 6 to 7
+# weeks before the release, which is usually in the third week of the release month
+# (CPU: third Tuesday of Jan/Apr/Jul/Oct; feature: mid Mar/Sep), i.e. in the month before.
 case "$RELEASE_TYPE" in
-  feature) label="Feature release"; expected="03 09";             defaults=true  ;;
-  cpu)     label="CPU";             expected="01 04 07 10";       defaults=true  ;;
-  cspu)    label="CSPU";            expected="02 05 06 08 11 12"; defaults=false ;;
+  feature) label="Feature release"; expected="01 02 07 08";       defaults=true  ;;
+  cpu)     label="CPU";             expected="12 03 06 08 09";    defaults=true  ;;
+  cspu)    label="CSPU";            expected="01 04 05 07 10 11"; defaults=false ;;
   ifix)    label="iFix";            expected="";                  defaults=false ;;
   *) echo "::error::Unknown release type: $RELEASE_TYPE"; exit 1 ;;
 esac
@@ -107,7 +110,14 @@ failed=()
 declare -A TAGGED=()   # short repo name -> 1 when TAG exists (or would exist) in it
 rows=""
 
-ref_sha() { gh api "repos/$1/git/ref/$2" --jq '.object.sha' 2>/dev/null || true; }
+# ref_sha <repo> <ref> : prints the sha of the ref, or nothing if it does not exist.
+# On an HTTP error gh still prints the error body to stdout, so the exit status must be
+# checked rather than just the output.
+ref_sha() {
+  local out
+  out=$(gh api "repos/$1/git/ref/$2" --jq '.object.sha' 2>/dev/null) || return 0
+  echo "$out"
+}
 
 # ensure_tag <repo> <sha> ; sets TAG_STATUS
 ensure_tag() {
@@ -127,7 +137,7 @@ ensure_tag() {
 if [[ "$TAG_OTHERS" == "true" ]]; then
   for repo in "${others[@]}"; do
     echo "::group::Tag ${repo}"
-    branch=$(gh api "repos/${repo}" --jq '.default_branch' 2>/dev/null || true)
+    branch=$(gh api "repos/${repo}" --jq '.default_branch' 2>/dev/null) || branch=""
     sha=""
     [[ -n "$branch" ]] && sha=$(ref_sha "$repo" "heads/${branch}")
     if [[ -z "$sha" ]]; then
@@ -205,7 +215,12 @@ if [[ "$UPDATE_ENV" == "true" ]]; then
     [[ "$c_branch" == "created" && "$DRY_RUN" == "true" ]] && read_ref="$BASE_BRANCH"
 
     orig=$(mktemp); new=$(mktemp)
-    resp=$(gh api "repos/${CENTRAL}/contents/${TESTENV_PATH}?ref=${read_ref}")
+    if ! resp=$(gh api "repos/${CENTRAL}/contents/${TESTENV_PATH}?ref=${read_ref}"); then
+      echo "::error::Cannot read ${TESTENV_PATH} from ${CENTRAL}@${read_ref}"
+      resp=""
+    fi
+  fi
+  if [[ -n "${resp:-}" ]]; then
     file_sha=$(jq -r '.sha' <<<"$resp")
     jq -r '.content' <<<"$resp" | base64 -d > "$orig"
     cp "$orig" "$new"
