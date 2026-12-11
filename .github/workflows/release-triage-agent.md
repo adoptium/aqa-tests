@@ -21,6 +21,7 @@ network:
     - defaults
     - github
     - trss.adoptium.net
+    - ci.adoptium.net
 tools:
   github:
     mode: gh-proxy
