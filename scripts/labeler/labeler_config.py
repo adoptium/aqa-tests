@@ -1,13 +1,13 @@
 """
-Offline evaluation of ``.github/labeler.yml`` (fuxingloh/multi-labeler, config ``version: v1``).
+Loads and evaluates ``.github/labeler.yml``, which uses the fuxingloh/multi-labeler ``version: v1`` format.
 
-The GitHub Action evaluates the ``title``, ``body`` and ``comment`` matchers with JavaScript's
-``new RegExp(regex).test(text)``. This module mirrors that behaviour in Python so the same
-configuration can be unit tested and dry-run against existing issues before it is enabled.
+A rule fires when any of its ``title``, ``body`` or ``comment`` matchers matches (``re.search`` in ASCII
+mode). The same code runs in the labeler workflow, in the backfill tool and in the unit tests.
 
 Only the matcher keys that apply to issues are supported (``title``, ``body``, ``comment``).
-Patterns must use syntax shared by Python ``re`` and JavaScript ``RegExp``; ``validate_pattern``
-rejects Python-only constructs (inline flags, ``(?P<name>``, ``\\A``, ``\\Z``, ...).
+Patterns must use syntax shared by Python ``re`` and JavaScript ``RegExp``, so the file stays compatible
+with multi-labeler; ``validate_pattern`` rejects Python-only constructs (inline flags, ``(?P<name>``,
+``\\A``, ``\\Z``, ...).
 """
 
 import re

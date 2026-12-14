@@ -2,9 +2,9 @@
 """
 Dry-run, audit and backfill tooling for the ``testFailure`` labeler (adoptium/aqa-tests#8060).
 
-It evaluates ``.github/labeler.yml`` (the same file used by fuxingloh/multi-labeler) against the open
-issues of a repository, so the rules can be reviewed before the workflow is enabled and the labels
-can be applied to issues that were opened before it existed.
+It evaluates the rules in ``.github/labeler.yml`` (see ``labeler_config.py``) against the open issues of a
+repository, so the rules can be reviewed before they are changed and the labels can be applied to issues
+that were opened before the workflow existed.
 
 Modes (exactly one):
   --summary   Dry-run 1: candidate counts and a statistical breakdown. Changes nothing.

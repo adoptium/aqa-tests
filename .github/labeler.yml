@@ -1,12 +1,7 @@
-# Configuration for .github/workflows/labeler.yml (fuxingloh/multi-labeler v5, config `version: v1`).
+# Configuration for .github/workflows/labeler.yml, in the fuxingloh/multi-labeler `version: v1` format.
+# See scripts/labeler/README.md.
 #
 # Labels are only ever added, never removed (no `sync`). Only `title` and `body` matchers are used.
-# The regular expressions are evaluated as JavaScript `new RegExp(pattern).test(text)`, so:
-#   * there are no inline flags: case variants are spelled out, e.g. `[Ww]indows`
-#   * word boundaries are written as `(?<![A-Za-z0-9])...(?![A-Za-z0-9])` because `\b` treats `_` as a
-#     word character and Jenkins job names (Test_openjdk8_hs_extended.openjdk_x86-64_windows) use `_`
-#   * strings are single-quoted so that `\n` and `\*` reach the regex untouched
-# The same file is tested offline by scripts/labeler/tests (see scripts/labeler/labeler_config.py).
 #
 # Context labels (OS, architecture, suite type, JDK version) are taken from the issue title and from the
 # single `Jenkins Test Job Name:` line of the issue template, never from the rest of the body, so text
