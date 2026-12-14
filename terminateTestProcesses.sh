@@ -4,15 +4,6 @@
 
 printWindowsDisplayDebug() {
 
-  echo "json:"
-  echo "############################"
-  find /cygdrive/c/Users/jenkins/jck_run/arctic/windows/arctic_tests -name "*.json"
-  echo "############################"
-  echo "link:"
-  echo "############################"
-  find /cygdrive/c/Users/jenkins/jck_run/arctic/windows/arctic_tests -name "*.link"
-  echo "############################"
-
   echo "Printing Windows display and session diagnostic info..."
   powershell -NoProfile -Command '
     $ErrorActionPreference = "Continue"
