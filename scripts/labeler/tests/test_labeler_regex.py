@@ -226,7 +226,7 @@ class TestNegativeCases(ConfigTestCase):
 
     def test_empty_input(self):
         self.assertEqual([], self.labels())
-        self.assertEqual([], self.labels(title='', body=None))
+        self.assertEqual([], self.labels(title=''))
 
     def test_comment_text_is_not_matched(self):
         self.assertEqual([], self.labels(comment='Foo.java FAILED on windows with jdk21'))

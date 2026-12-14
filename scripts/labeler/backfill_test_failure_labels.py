@@ -11,6 +11,8 @@ Modes (exactly one):
   --detail    Dry-run 2: per-issue label diff and the matcher evidence behind every proposed label.
   --report    Write a Markdown audit report (issue, title, proposed labels, evidence, confidence).
   --apply     Add the proposed labels to the candidate issues. Idempotent. Never removes labels.
+  --event     Used by .github/workflows/labeler.yml: read one issue from a GitHub event payload file
+              ($GITHUB_EVENT_PATH) and add its proposed labels. Same rules as --apply, one issue only.
 
 Only issues that the configuration classifies as ``testFailure`` are candidates. Context labels
 (OS, architecture, suite type, JDK version) are only proposed for candidates.
@@ -27,7 +29,7 @@ from collections import Counter
 
 from labeler_config import evaluate, load_config
 
-PRIMARY_LABEL = 'testFailure'
+TEST_FAILURE_LABEL = 'testFailure'
 DEFAULT_REPO = 'adoptium/aqa-tests'
 DEFAULT_CONFIG = '.github/labeler.yml'
 GH_TIMEOUT_SECONDS = 120
@@ -79,7 +81,7 @@ def classify(rules, issue):
     for hit in hits:
         if hit.label not in proposed:
             proposed.append(hit.label)
-    if PRIMARY_LABEL not in proposed:
+    if TEST_FAILURE_LABEL not in proposed:
         return None
 
     current = existing_labels(issue)
@@ -122,8 +124,8 @@ def classify_all(rules, issues):
 def summary_text(issues, candidates, repo_labels=None):
     structured = [c for c in candidates if c['structured']]
     free_form = [c for c in candidates if not c['structured']]
-    already = [c for c in candidates if PRIMARY_LABEL in c['current']]
-    needs_label = [c for c in candidates if PRIMARY_LABEL in c['add']]
+    already = [c for c in candidates if TEST_FAILURE_LABEL in c['current']]
+    needs_label = [c for c in candidates if TEST_FAILURE_LABEL in c['add']]
     flagged = [c for c in candidates if c['confidence'] == 'Low']
     added = Counter(label for c in candidates for label in c['add'])
     by_confidence = Counter(c['confidence'] for c in candidates)
@@ -131,11 +133,11 @@ def summary_text(issues, candidates, repo_labels=None):
     lines = [
         'Dry-run summary (no changes made)',
         f'  Open issues evaluated:                         {len(issues)}',
-        f'  Candidates (classified as {PRIMARY_LABEL}):          {len(candidates)}',
+        f'  Candidates (classified as {TEST_FAILURE_LABEL}):          {len(candidates)}',
         f'    from the failing test report template:        {len(structured)}',
         f'    free-form reports:                            {len(free_form)}',
-        f'  Candidates already labeled {PRIMARY_LABEL}:           {len(already)}',
-        f'  Candidates that would gain {PRIMARY_LABEL}:           {len(needs_label)}',
+        f'  Candidates already labeled {TEST_FAILURE_LABEL}:           {len(already)}',
+        f'  Candidates that would gain {TEST_FAILURE_LABEL}:           {len(needs_label)}',
         f'  Candidates also tagged enhancement/epic/etc.:   {len(flagged)}',
         '  Candidate confidence: ' + ', '.join(f'{k}={by_confidence.get(k, 0)}' for k in ('High', 'Medium', 'Low')),
         '  Labels that would be added:',
@@ -180,7 +182,7 @@ def report_markdown(repo, issues, candidates, reviews):
         review = reviews.get(str(c['number']), {})
         confidence_value = review.get('confidence', c['confidence'])
         evidence = '; '.join(sorted({f'{h.label}: {h.matcher} `{h.snippet.strip()[:40]}`'
-                                     for h in c['evidence'] if h.label == PRIMARY_LABEL}))
+                                     for h in c['evidence'] if h.label == TEST_FAILURE_LABEL}))
         title = c['title'].replace('|', '\\|')
         lines.append(f"| [#{c['number']}]({c['url']}) | {title} | {', '.join(c['current']) or '-'} | "
                      f"{', '.join(c['add']) or '-'} | {evidence.replace('|', '\\|')} | {confidence_value} | "
