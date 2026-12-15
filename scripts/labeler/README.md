@@ -13,7 +13,7 @@ See the License for the specific language governing permissions and
 
 # Failing Test Issue Labeler
 
-Adds the `testFailure` label, plus matching operating system, architecture, test suite type and JDK version labels, to issues that report a failing test (see [#8060](https://github.com/adoptium/aqa-tests/issues/8060)).
+Adds the `testFailure` label, plus matching operating system, architecture and test suite type labels, to issues that report a failing test (see [#8060](https://github.com/adoptium/aqa-tests/issues/8060)). `JDK*` version labels are not added; they are reserved for release triage.
 
 | File | Purpose |
 | :--- | :--- |
@@ -32,7 +32,7 @@ The [Labeler workflow](../../.github/workflows/labeler.yml) runs when an issue i
 python scripts/labeler/backfill_test_failure_labels.py --event "$GITHUB_EVENT_PATH"
 ```
 
-The script reads the issue from the event payload and evaluates the rules. Nothing happens unless the issue is classified as `testFailure`. For a failing test report, it adds `testFailure` and every context label that matches.
+The script reads the issue from the event payload and evaluates the rules. Nothing happens unless the issue is classified as `testFailure`. For a failing test report, it adds `testFailure` and every context label that matches. An issue that already carries `enhancement`, `epic`, `release triage`, `discussion`, `docs` or `question` is skipped and gets no labels.
 
 - **Labels are only added, never removed.** Labels set by a person are never touched, and running the labeler again on the same issue changes nothing.
 - A proposed label that does not exist in the repository is skipped with a message, so renaming or deleting a label does not break the workflow.
@@ -45,10 +45,10 @@ The file uses the [`fuxingloh/multi-labeler`](https://github.com/fuxingloh/multi
 
 ### `testFailure`
 
-An issue is a failing test report if either rule matches:
+An issue is a failing test report if either rule matches. Code blocks are removed from the body before the rules are evaluated, so text in pasted console output never counts.
 
-1. **Template report.** The title contains the word `FAILED`, or the body contains `**Failing Test Info**` or `Jenkins Test Job Name:`.
-2. **Free-form report.** The title contains a failure word (`fail`, `failed`, `failing`, `failure` and their upper-case forms) together with something that identifies a test, such as a `.java` or `.sh` file, a `jdk_*` or `hotspot_*` target, a `*Test` name, a Jenkins job name like `extended.openjdk_...`, or the phrase "test failure". Titles about workflows, pipelines, automation or enhancements (for example "Fail fast if ...") are excluded.
+1. **Template report.** The body contains `**Failing Test Info**`. The title and `Jenkins Test Job Name:` are not checked by this rule, so a title that merely contains `FAILED` is not enough.
+2. **Free-form report.** The title contains a failure word (`fail`, `failed`, `failing`, `failure` and their upper-case forms) together with something that identifies a test, such as a `.java` or `.sh` file, a `jdk_*` or `hotspot_*` target, a `*Test` name, a Jenkins job name like `extended.openjdk_...`, or the phrase "test failure". Titles about workflows, pipelines, automation or enhancements (for example "Fail fast if ...", "Workflow build FAILED on windows") are excluded.
 
 ### Context labels
 
@@ -57,12 +57,11 @@ An issue is a failing test report if either rule matches:
 | `windows`, `linux`, `mac`, `aix`, `alpine` | Operating system |
 | `arch:x86-64`, `arch:s390x`, `arch:ppc64le`, `arch:armv7l` | Architecture |
 | `type:openjdk`, `type:functional`, `type:system`, `type:jck`, `type:perf`, `type:external` | The `<group>.<type>` part of the Jenkins job name, such as `extended.openjdk` |
-| `JDK8`, `JDK11`, `JDK17`, `JDK21`, `JDK25`, `JDK26`, `JDK27` | JDK version, such as `jdk17`, `JDK 17`, `openjdk17` or `jdk25u` |
 
 Context labels are only proposed for issues that are classified as `testFailure`, and they come only from:
 
 - the issue **title**, and
-- the single `Jenkins Test Job Name:` line of the template.
+- the first `Jenkins Test Job Name:` line of the body, outside any code block.
 
 They are never taken from the rest of the body, so text in pasted console output cannot add labels. The template's own placeholder job name (`Test_openjdk8_hs_extended.openjdk_arm_linux_testList_0`, with or without the `(Example: ...)` brackets) is ignored.
 
@@ -70,7 +69,7 @@ Other behaviours worth knowing:
 
 - "except windows" (or any other `except <name>`) in a title does not add that label.
 - A bare "ARM" does not add `arch:armv7l`. Only 32-bit ARM spellings such as `arm32`, `armv7l` and `arm-linux` do.
-- JDK versions that have no repository label (for example 18) add no label, and a digit directly after the version never matches (`jdk118`, `JDK-8312065`).
+- There are no `JDK*` rules. JDK version labels are reserved for release triage, so a JDK version in a title or job name adds nothing.
 - There are no labels for riscv64, aarch64, arm64 or Ubuntu, so those add nothing.
 
 ### Writing patterns
@@ -102,7 +101,7 @@ python scripts/labeler/backfill_test_failure_labels.py --report review.md
 ```
 
 - A *candidate* is an open issue that the rules classify as `testFailure`.
-- Each candidate gets a confidence value: **High** for template reports, **Medium** for free-form reports, and **Low** when the issue already carries `enhancement`, `epic`, `release triage`, `discussion`, `docs` or `question`.
+- Each candidate gets a confidence value: **High** for template reports, **Medium** for free-form reports, and **Low** when the issue already carries `enhancement`, `epic`, `release triage`, `discussion`, `docs` or `question`. `--apply` and `--event` skip these Low candidates.
 - `--summary` also lists any proposed label that does not exist in the repository.
 - `--report` only writes Markdown. The "Dry-run summary (no changes made)" heading in the report is fixed text. Pass `--reviews FILE` with `{"<issue number>": {"confidence": "...", "note": "..."}}` to replace the confidence value and add a review note per issue.
 
@@ -146,6 +145,6 @@ When you change `.github/labeler.yml`, add or update a case in `tests/test_label
 
 ## Troubleshooting
 
-- **The workflow ran but added nothing.** The issue was not classified as `testFailure`, or it already had every label that matched. Run `--detail --only <number>` to see which rules matched. The title and the `Jenkins Test Job Name:` line are the only text that adds context labels.
+- **The workflow ran but added nothing.** The issue was not classified as `testFailure`, it already had every label that matched, or it carries a non-failure label such as `enhancement` or `epic` and was skipped. Run `--detail --only <number>` to see which rules matched. The title and the first `Jenkins Test Job Name:` line outside a code block are the only text that adds context labels.
 - **`gh` errors in the workflow log.** The script exits with status 1 if `gh issue edit` fails for the issue. If `gh label list` fails, for example because of a network problem or missing permissions, the script stops with a Python traceback instead of a short message.
 - **A configuration error mentioning JavaScript.** A pattern uses syntax that Python and JavaScript do not share. See [Writing patterns](#writing-patterns).
