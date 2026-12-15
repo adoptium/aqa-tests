@@ -119,6 +119,12 @@ Background and conventions (all from [`create-release-issues.yml`](https://githu
 - Parent issue title: `<Month> <Year> Release AQAvit Activities - JDK<N>`. Its body has `Pipeline URL:` (the Jenkins release pipeline,
   e.g. `https://ci.adoptium.net/job/build-scripts/job/release-openjdk8-pipeline/143/`), optional per-platform pipeline URLs
   (e.g. `Alpine_linux : <url>`), `Version:`, `Primary Platforms:`, `Secondary Platforms:`, and checklist lines linking each child issue.
+- Two build pipeline implementations are supported while the project transitions, and the `Pipeline URL:` may be either:
+  - **Legacy** ([`ci-jenkins-pipelines`](https://github.com/adoptium/ci-jenkins-pipelines)): a release pipeline such as `.../job/build-scripts/job/release-openjdk21-pipeline/<n>/`. The pipeline launches the
+    `AQA_Test_Pipeline_RELEASE` and `AQA_Test_Pipeline_JCK` jobs itself and lists them in its build `description`.
+  - **New** ([`ci-adoptium-pipelines`](https://github.com/adoptium/ci-adoptium-pipelines), configured by [`ci-temurin-config`](https://github.com/adoptium/ci-temurin-config)): a *launch* job such as
+    `https://ci.adoptium.net/job/Adoptium_Pipelines/job/release/job/Build_openjdk_launchers/job/Build_openjdk21_launch/1/` (folder `Build_openjdk_launchers`, job `Build_openjdk<N>_launch`).
+    See "New pipeline structure" in Step 2.
 - Child (triage) issue title: `Triage Automated Tests for <Month> <Year> JDK<N> - <platform>`, labelled `JDK<N>`.
   Its body has `Version:`, `Platform:` (or `Headless Platform:`), optional `Matrix:`, and a checklist
   (`Triage AQAvit tests`, `Triage TCK automated tests`; headless platforms have no dev.jck TCK run).
@@ -159,12 +165,14 @@ Instead mention the missing platform in a comment on the parent issue (`add-comm
 
 Only when the parent body contains a Jenkins pipeline URL:
 
-1. Use the `jenkins-get` tool with `<pipeline-url>/api/json?tree=result,building,subBuilds[*],actions[*]` (and the console text at
+1. Use the `jenkins-get` tool with `<pipeline-url>/api/json?tree=result,building,subBuilds[*],actions[*],description` (and the console text at
    `<pipeline-url>/consoleText` if needed) to find the downstream child jobs launched by the pipeline.
    Platform-specific pipeline URLs in the parent body override the main pipeline URL for that platform.
+   If the pipeline URL contains `Build_openjdk_launchers`, it is the new pipeline: follow "New pipeline structure" below. Otherwise treat it as the legacy pipeline.
 2. Identify, per platform, the instances of `AQA_Test_Pipeline_JCK` and `AQA_Test_Pipeline_RELEASE` and the parent test jobs
    beneath them. Look specifically for the required targets in "Required targets" below (for example `Test_openjdk25_hs_sanity.functional_x86-64_linux`,
    `Test_openjdk25_hs_sanity.jck_aarch64_linux`), and list a required target that cannot be found as `NOT FOUND` rather than omitting it.
+   Only use jobs that belong to **this release** (see "Jobs must belong to this release" below); never pick a job just because it is the latest or an earlier build for the same platform.
 3. In the child issue for that platform, add (or refresh) a `### CI/CD links` section inside the agent block listing the
    pipeline URL and each child job URL with its latest known result. Skip links already present in the body or in a human comment.
    Use `update-issue` (body) for this.
@@ -175,6 +183,34 @@ Only when the parent body contains a Jenkins pipeline URL:
 Always use `curl -sSg` for TRSS requests. A tool `error`, a non-2xx `status`, an authentication failure (401/403), a redirect, or a non-zero curl exit code is "data unavailable", not "no data": say so and do not treat it as a result.
 If every Jenkins request fails with 401/403 or "credentials are not configured", call `report_incomplete` saying that the Jenkins credentials are missing or invalid, and make no other changes.
 If the parent has no Jenkins link yet, or the links return no data, do not guess URLs; `noop` for that parent.
+
+### New pipeline structure (`ci-adoptium-pipelines`)
+
+- The **launch** job (`.../Build_openjdk_launchers/Build_openjdk<N>_launch/<n>/`) has the description `GROUP_UID: <group-uid>` and starts one **platform build** job per platform,
+  `.../Build_openjdk/Build_openjdk<N>_<distro>_<arch>_<os>` (for example `Build_openjdk21_temurin_x86-64_linux`), in the `Build_openjdk` folder beside the launch job's `Build_openjdk_launchers` folder
+  (for example `Adoptium_Pipelines/release/Build_openjdk/...`). It waits for them, so the launch console names the platform build and number it started, and the platform build's own
+  `api/json` `actions` parameters contain the same `GROUP_UID`. `<arch>`/`<os>` use the AQA names (`x86-64`, `aarch64`, ...; `linux`, `windows`, ...), so they map directly onto the platform in the child issue.
+- A **platform build** job has the description `BUILD_UID: <uid> | GROUP_UID: <group-uid>`. Its `140-aqa-tests` and (when enabled) `150-tck-tests` stages start the test pipelines asynchronously and append a link
+  `AQA_Test_Pipeline… #<n>` / `AQA_Test_Pipeline_JCK #<n>` to that same description. Read these links from the platform build's `description`; the AQA and JCK pipelines are **not** started by the launch job and
+  are not given the `GROUP_UID` as a parameter.
+  - The AQA job is `AQA_Test_Pipeline_RELEASE` for release builds with an SCM ref and a non-`master` AQA branch, otherwise `AQA_Test_Pipeline`. Treat either as the AQAvit pipeline for the platform.
+  - `AQA_Test_Pipeline_JCK` is started only when the build's `ENABLE_TCK` parameter is true and its release type is `RELEASE` or `WEEKLY`; no JCK link in the description (and `ENABLE_TCK` false in the build parameters) means TCK was not run
+    for this platform, so report the TCK targets as `NOT FOUND` and say it was not enabled, rather than looking for another JCK build.
+  - A platform build with no AQA/JCK link yet may still be building or may have failed before those stages; check its result and say which.
+- Per platform, the chain to follow is: parent issue `Pipeline URL:` (launch) -> platform build (matching `GROUP_UID`) -> `AQA_Test_Pipeline[_RELEASE]` / `AQA_Test_Pipeline_JCK` builds linked in its description -> the
+  `Test_...` jobs and TCK targets beneath them, exactly as for the legacy pipeline. The platform build URL and the AQA/JCK build URLs belong in the `### CI/CD links` section.
+- The platform build job also results FAILURE/UNSTABLE when its own stages (build, signing, tests) fail; mention that in the status when it affects the platform, but required-target completion is still measured on the test targets below.
+
+### Jobs must belong to this release
+
+`AQA_Test_Pipeline`, `AQA_Test_Pipeline_RELEASE` and `AQA_Test_Pipeline_JCK` have many builds, including older ones for the same platform and JDK version from earlier releases or relaunches.
+Report on a build only when it was launched by the release pipeline named in the parent issue (or by the platform-specific pipeline URL that overrides it for that platform). Establish this, in order of preference:
+- legacy pipeline: the pipeline's build `description` (from `<pipeline-url>/api/json?tree=description`) links the `AQA_Test_Pipeline_JCK #<n>` / `AQA_Test_Pipeline_RELEASE #<n>` build, or the pipeline's `consoleText` / `subBuilds` names it;
+- new pipeline: the platform build was started by the launch job named in the parent issue (it appears in the launch console, or its `GROUP_UID` equals the launch job's `GROUP_UID`), and the AQA/JCK build is the one linked in that
+  platform build's description (see "New pipeline structure");
+- otherwise, the build's `api/json` `actions` parameters or `consoleText` show a Group UUID / `GROUP_UID` (or `PIPELINE_DISPLAY_NAME`) identical to the one of the parent pipeline's launch, and `CUSTOMIZED_SDK_URL` / JDK version / platform match the release.
+Do not search the job's recent build history for a build that looks like a match. If you cannot show that a build was launched by the parent pipeline (or has a matching Group UUID), do not use its results; record the target as `NOT FOUND`
+and say that no build launched by the parent pipeline was found. A build that merely matches the platform and JDK version is not enough.
 
 ## Step 3: Triage test results
 
@@ -273,9 +309,10 @@ Rules:
   A line `ERROR: Remote build failed with 'Exception' ... But the build will continue.` just accompanies a target whose remote result was FAILURE; it is not a separate problem.
 - A TCK target is **SUCCESS** only when the log has a `Remote job ... Target: <target>.jck Status: SUCCESS` line for the right platform and JDK version. A `Triggering` line with no matching `Remote job ... Status:` line means
   **IN PROGRESS** (or the pipeline failed/aborted before reporting; check the pipeline's own result and say so).
-- The same target can appear in more than one `AQA_Test_Pipeline_JCK` build for a release (for example a relaunch). Use the most recent build whose parameters match the release's platform, JDK version and SDK (`CUSTOMIZED_SDK_URL`),
-  and mention any earlier failed attempts. Do not combine results of builds for a different SDK.
-- A target for which no `Triggering` line exists in any matching build is **NOT FOUND**. For a headless platform do not expect or require `dev.jck`; if `dev.jck` appears anyway it is ignored.
+- The same target can appear in more than one `AQA_Test_Pipeline_JCK` build for a release (for example a relaunch). Consider only builds launched by the parent pipeline or having its Group UUID
+  (see "Jobs must belong to this release"); among those, use the most recent build whose parameters match the release's platform, JDK version and SDK (`CUSTOMIZED_SDK_URL`),
+  and mention any earlier failed attempts. Do not combine results of builds for a different SDK, and never use a build from an earlier release, even when it is the only build found for that platform.
+- A target for which no `Triggering` line exists in any matching build launched by the parent pipeline is **NOT FOUND**. For a headless platform do not expect or require `dev.jck`; if `dev.jck` appears anyway it is ignored.
 - Rerun links come from the `[rerun]` links in the description (see step 5 above), one per target. Each is a relaunch of `AQA_Test_Pipeline_JCK` with `TARGETS=<target>.jck`, the same `PLATFORMS`, `JDK_VERSIONS`
   and `CUSTOMIZED_SDK_URL`, and `MODE=RELAY`; the `dev.jck` link also sets `LABEL=...ci.role.test.interactive` so it runs on an interactive (headful) machine. Quote the link for the failing target as-is; do not build your own.
   Propose a relaunch for each UNSTABLE or FAILURE target separately, and none for a SUCCESS target.
@@ -307,7 +344,8 @@ Allowed routes:
 | `getTestInfoByBuildInfo` | `url`, `buildName`, `buildNum` | TRSS record for one Jenkins build (gives its `_id`, `tests`, result) |
 | `getTotals` | `id`, or `url`+`buildName`+`buildNum` | `{passed, failed, disabled, skipped, executed, total}` |
 | `getChildBuilds` | `parentId` | Direct children of a build |
-| `getAllChildBuilds` | `parentId`, or `url`+`buildName`+`buildNum`; optional `buildResult` (prefix `!` to negate, e.g. `!SUCCESS`), `testSummaryResult` | All descendant builds, e.g. the non-successful ones under a release pipeline |
+| `getAllChildBuilds` | `parentId`, or `url`+`buildName`+`buildNum`; optional `buildResult` (prefix `!` to negate, e.g. `!SUCCESS`), `testSummaryResult`, `buildNameRegex` | All descendant builds of one `AQA_Test_Pipeline_*` build (its `Test_...` jobs). Preferred way to list a pipeline's child test jobs; always scope it to one pipeline build and filter, e.g. `buildResult=!SUCCESS` for the ones needing triage, or `buildNameRegex` for one target |
+| `getBuildHistory` | **`parentId` is required**, plus `limit` (always set, e.g. 50), optional `asc`, and field filters (e.g. `buildName`, `buildResult`) | Direct children of one build, newest first, capped. Only ever call it with a `parentId`; see below |
 | `getParents` | `id` | Chain of parent builds |
 | `getRemoteJckBuildInfo` | `url`, `buildName` (`AQA_Test_Pipeline_JCK`), `buildNum` | Remote JCK jobs launched by a JCK pipeline, with `remoteUrl` and `buildResult` |
 | `getTestById` | `id` | One test result |
@@ -315,10 +353,19 @@ Allowed routes:
 | `getTestPerPlatform` | `testId` | Same test across platforms in the same pipeline |
 | `getTestByTestName` | `testName`, optional `buildNames` (comma list), `beforeTimestamp` | History of a test by name |
 | `getErrorInOutput`, `getOutputById` | `id` | Console output / error snippet for a build (large; truncate with `head`/`tail`) |
-| `getBuildHistory` | `limit`, any build field filter (e.g. `buildName`, `url`) | Recent builds of a job |
 
 Prefer Jenkins for the current result of a job and TRSS for test-level detail and history. A TRSS lookup that returns `{}`, an empty array,
 or an error means the build is not (yet) in TRSS; do not treat that as a test result.
+
+**Keep TRSS queries small.** Broad queries put TRSS under heavy load and can leave it unresponsive. Never ask TRSS for unbounded or recent-builds-of-a-job listings, and never poll it or send a "ping" query.
+`getBuildHistory` is allowed **only with a `parentId`** (and a `limit`); without `parentId` it returns the latest builds of everything (or of a whole job) and is exactly the kind of call that overloads TRSS, so never call it without `parentId`. Always identify the exact build first (the Jenkins URL of one `AQA_Test_Pipeline_*` build or one `Test_...` job, via `parseJenkinsUrl` / `getTestInfoByBuildInfo`),
+then query only below it: to find the child test jobs of an `AQA_Test_Pipeline_*` build use `getAllChildBuilds` with that build's `url`+`buildName`+`buildNum` (or its `_id` as `parentId`) and a `buildResult` or `buildNameRegex` filter
+where you only need some of them; use `getChildBuilds` for direct children only. Do not call `getAllChildBuilds` on a release pipeline above the `AQA_Test_Pipeline_*` level.
+Spell route names exactly as in the table above.
+
+TRSS is sometimes down (HTTP 502/504 from `https://trss.adoptium.net/api/...`). Do not make a separate connectivity check; the first real lookup (`getTestInfoByBuildInfo` for the build you are triaging) serves as the check.
+If it returns a non-2xx status, treat TRSS as unavailable for the whole run: do not retry or try other routes, proceed with Jenkins-only data
+(`jenkins-get` `api/json` and `consoleText` give the per-target results, including the `Remote job ... Status:` lines for TCK), and note once in the agent block that TRSS was unavailable.
 
 ## Step 4: Close completed triage issues
 
