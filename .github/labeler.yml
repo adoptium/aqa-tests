@@ -3,7 +3,7 @@
 #
 # Labels are only ever added, never removed (no `sync`). Only `title` and `body` matchers are used.
 #
-# Context labels (OS, architecture, suite type, JDK version) are taken from the issue title and from the
+# Context labels (OS, architecture, suite type) are taken from the issue title and from the
 # single `Jenkins Test Job Name:` line of the issue template, never from the rest of the body, so text
 # in console output cannot add labels. The template's own placeholder job name (`(Example: Test_openjdk8_hs_extended.
 # openjdk_arm_linux_testList_0)`, or that example pasted without its brackets) is ignored.
@@ -17,8 +17,7 @@ labels:
   # Issues created with the "Failing test report" template.
   - label: testFailure
     matcher:
-      title: '(?<![A-Za-z0-9])FAILED(?![A-Za-z])'
-      body: '\*\*Failing Test Info\*\*|Jenkins Test Job Name:'
+      body: '\*\*Failing Test Info\*\*'
 
   # Free-form reports: a failure word together with something that identifies a test, unless the title
   # is about workflows, pipelines, automation or enhancements (e.g. "Fail fast if ...", "Auto rerun FAILURE ...").
@@ -110,42 +109,3 @@ labels:
     matcher:
       title: '(?<![A-Za-z0-9])(?<![Ee]xcept )(?:sanity|extended|special|dev)\.external(?![A-Za-z0-9])'
       body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:sanity|extended|special|dev)\.external(?![A-Za-z0-9])'
-
-  # ---------------------------------------------------------------------------------------------------
-  # JDK version: jdk17, JDK 17, openjdk17, jdk25u. A trailing digit never matches (jdk118, JDK-8312065),
-  # and versions without a repository label (such as 18) are not labeled.
-  # ---------------------------------------------------------------------------------------------------
-  - label: JDK8
-    matcher:
-      title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?8u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?8u?(?![A-Za-z0-9])'
-
-  - label: JDK11
-    matcher:
-      title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?11u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?11u?(?![A-Za-z0-9])'
-
-  - label: JDK17
-    matcher:
-      title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?17u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?17u?(?![A-Za-z0-9])'
-
-  - label: JDK21
-    matcher:
-      title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?21u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?21u?(?![A-Za-z0-9])'
-
-  - label: JDK25
-    matcher:
-      title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?25u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?25u?(?![A-Za-z0-9])'
-
-  - label: JDK26
-    matcher:
-      title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?26u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?26u?(?![A-Za-z0-9])'
-
-  - label: JDK27
-    matcher:
-      title: '(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?27u?(?![A-Za-z0-9])'
-      body: 'Jenkins Test Job Name:(?! *(?:\(Example:|Test_openjdk8_hs_extended\.openjdk_arm_linux(?:_testList_0)?(?![A-Za-z0-9_])))[^\n]*(?<![A-Za-z0-9])(?:[Oo]pen)?[Jj][Dd][Kk][ -]?27u?(?![A-Za-z0-9])'

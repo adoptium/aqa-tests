@@ -15,7 +15,8 @@ Modes (exactly one):
               ($GITHUB_EVENT_PATH) and add its proposed labels. Same rules as --apply, one issue only.
 
 Only issues that the configuration classifies as ``testFailure`` are candidates. Context labels
-(OS, architecture, suite type, JDK version) are only proposed for candidates.
+(OS, architecture, suite type) are only proposed for candidates. Candidates that already carry a
+non-failure label (enhancement, epic, ...) are reported but never modified by --apply or --event.
 
 Issues are read with the GitHub CLI (``gh``) or, for offline use and tests, from ``--issues-file``.
 """
@@ -34,8 +35,10 @@ DEFAULT_REPO = 'adoptium/aqa-tests'
 DEFAULT_CONFIG = '.github/labeler.yml'
 GH_TIMEOUT_SECONDS = 120
 
-# Matchers that identify a report created from the "Failing test report" template.
-TEMPLATE_MARKER = re.compile(r'\*\*Failing Test Info\*\*|Jenkins Test Job Name:')
+# Marker that identifies a report created from the "Failing test report" template.
+TEMPLATE_MARKER = re.compile(r'\*\*Failing Test Info\*\*')
+JOB_NAME_PREFIX = 'Jenkins Test Job Name:'
+CODE_BLOCK = re.compile(r'^[ \t]*((`|~)\2{2,})[^\n]*\n.*?(?:^[ \t]*\1\2*[ \t]*$|\Z)', re.MULTILINE | re.DOTALL)
 NON_FAILURE_LABELS = ('enhancement', 'epic', 'release triage', 'discussion', 'docs', 'question')
 
 
@@ -72,10 +75,32 @@ def existing_labels(issue):
     return [label['name'] if isinstance(label, dict) else label for label in issue.get('labels') or []]
 
 
+def sanitize_body(body=''):
+    """
+    Reduce an issue body to the parts the rules may look at: the ``**Failing Test Info**`` template marker
+    and the first ``Jenkins Test Job Name:`` line. Fenced code blocks (``` or ~~~, closed or not) are
+    removed first, so console output pasted into the issue cannot trigger or poison any rule.
+    """
+    if not body:
+        return ''
+    lines = []
+    has_marker = False
+    has_job_name = False
+    for line in CODE_BLOCK.sub('', body).splitlines():
+        marker = TEMPLATE_MARKER.search(line)
+        if marker and not has_marker:
+            lines.append(marker.group(0))
+            has_marker = True
+        elif line.strip().startswith(JOB_NAME_PREFIX) and not has_job_name:
+            lines.append(line.strip())
+            has_job_name = True
+    return '\n'.join(lines)
+
+
 def classify(rules, issue):
     """Return the proposal for one issue, or None when it is not a failing-test candidate."""
     title = issue.get('title') or ''
-    body = issue.get('body') or ''
+    body = sanitize_body(issue.get('body'))
     hits = evaluate(rules, title=title, body=body)
     proposed = []
     for hit in hits:
@@ -192,10 +217,17 @@ def report_markdown(repo, issues, candidates, reviews):
 
 
 def apply_labels(repo, candidates, only, repo_labels):
-    """Add the proposed labels with `gh issue edit --add-label`. Adding an existing label is a no-op."""
+    """
+    Add the proposed labels with `gh issue edit --add-label`. Adding an existing label is a no-op.
+    Candidates that already carry a NON_FAILURE_LABELS label are never modified.
+    """
     failures = 0
     for c in candidates:
         if only and c['number'] not in only:
+            continue
+        flagged = [label for label in c['current'] if label in NON_FAILURE_LABELS]
+        if flagged:
+            print(f"#{c['number']}: skipped, tagged {', '.join(flagged)}")
             continue
         add = [label for label in c['add'] if label in repo_labels]
         skipped = [label for label in c['add'] if label not in repo_labels]
