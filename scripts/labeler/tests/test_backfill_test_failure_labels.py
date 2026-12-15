@@ -7,7 +7,9 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import backfill_test_failure_labels as backfill
-from labeler_config import parse_config
+from labeler_config import labels_for, load_config, parse_config
+
+REAL_CONFIG_PATH = os.path.join(os.path.dirname(__file__), '..', '..', '..', '.github', 'labeler.yml')
 
 CONFIG = """
 version: v1
@@ -19,13 +21,13 @@ labels:
   - label: windows
     matcher:
       title: '(?<![A-Za-z0-9])[Ww]indows(?![A-Za-z0-9])'
-  - label: JDK21
+  - label: linux
     matcher:
-      title: '(?<![A-Za-z0-9])jdk21(?![A-Za-z0-9])'
+      title: '(?<![A-Za-z0-9])[Ll]inux(?![A-Za-z0-9])'
 """
 
 ISSUES = [
-    {'number': 1, 'title': 'Foo.java FAILED on windows jdk21', 'body': '**Failing Test Info**\nTest Name: Foo',
+    {'number': 1, 'title': 'Foo.java FAILED on windows linux', 'body': '**Failing Test Info**\nTest Name: Foo',
      'labels': [{'name': 'bug'}], 'url': 'https://github.com/o/r/issues/1'},
     {'number': 2, 'title': 'Bar.java FAILED on windows', 'body': '',
      'labels': [{'name': 'testFailure'}, {'name': 'windows'}], 'url': 'https://github.com/o/r/issues/2'},
@@ -46,7 +48,7 @@ class TestBackfill(TestCase):
         self.assertEqual([4, 2, 1], [c['number'] for c in self.candidates])
 
     def test_proposals_only_add_missing_labels(self):
-        self.assertEqual(['testFailure', 'windows', 'JDK21'], self.by_number(1)['add'])
+        self.assertEqual(['testFailure', 'windows', 'linux'], self.by_number(1)['add'])
         self.assertEqual([], self.by_number(2)['add'])
 
     def test_existing_labels_are_never_proposed_for_removal(self):
@@ -59,7 +61,7 @@ class TestBackfill(TestCase):
         self.assertEqual('Low', self.by_number(4)['confidence'])
 
     def test_summary_counts(self):
-        text = backfill.summary_text(ISSUES, self.candidates, {'testFailure', 'windows', 'JDK21'})
+        text = backfill.summary_text(ISSUES, self.candidates, {'testFailure', 'windows', 'linux'})
         self.assertIn('Open issues evaluated:                         4', text)
         self.assertIn('Candidates (classified as testFailure):          3', text)
         self.assertIn('from the failing test report template:        1', text)
@@ -69,12 +71,12 @@ class TestBackfill(TestCase):
 
     def test_summary_reports_labels_missing_from_the_repository(self):
         text = backfill.summary_text(ISSUES, self.candidates, {'testFailure'})
-        self.assertIn('Proposed labels missing from the repository: JDK21, windows', text)
+        self.assertIn('Proposed labels missing from the repository: linux, windows', text)
 
     def test_detail_shows_evidence(self):
         text = backfill.detail_text(self.candidates)
-        self.assertIn('#1  Foo.java FAILED on windows jdk21', text)
-        self.assertIn('add:      testFailure, windows, JDK21', text)
+        self.assertIn('#1  Foo.java FAILED on windows linux', text)
+        self.assertIn('add:      testFailure, windows, linux', text)
         self.assertIn('nothing to add', text)
         self.assertIn("windows        <- title", text)
 
@@ -91,24 +93,40 @@ class TestBackfill(TestCase):
             with redirect_stdout(io.StringIO()):
                 failures = backfill.apply_labels('o/r', self.candidates, set(), {'testFailure', 'windows'})
         self.assertEqual(0, failures)
-        # #1 gains testFailure and windows (JDK21 is not a repository label here), #4 only testFailure,
-        # and #2 already has everything so no call is made for it.
-        self.assertEqual([['issue', 'edit', '4', '--repo', 'o/r', '--add-label', 'testFailure'],
-                          ['issue', 'edit', '1', '--repo', 'o/r', '--add-label', 'testFailure,windows']],
-                         calls)
+        # #1 gains testFailure and windows (linux is not a repository label here), #4 is tagged epic and is
+        # skipped, and #2 already has everything so no call is made for it.
+        self.assertEqual([['issue', 'edit', '1', '--repo', 'o/r', '--add-label', 'testFailure,windows']], calls)
+
+    def test_apply_skips_non_failure_labels(self):
+        issues = [
+            {'number': number, 'title': 'Foo.java FAILED on windows', 'body': '', 'labels': [{'name': label}],
+             'url': ''}
+            for number, label in ((10, 'epic'), (11, 'enhancement'), (12, 'bug'))
+        ]
+        candidates = backfill.classify_all(self.rules, issues)
+        calls = []
+        out = io.StringIO()
+        with patch.object(backfill, 'run_gh', side_effect=lambda args: calls.append(args) or ''):
+            with redirect_stdout(out):
+                failures = backfill.apply_labels('o/r', candidates, set(), {'testFailure', 'windows'})
+        self.assertEqual(0, failures)
+        self.assertEqual([['issue', 'edit', '12', '--repo', 'o/r', '--add-label', 'testFailure,windows']], calls)
+        self.assertIn('#10: skipped, tagged epic', out.getvalue())
+        self.assertIn('#11: skipped, tagged enhancement', out.getvalue())
 
     def test_apply_honours_only_filter(self):
         calls = []
         with patch.object(backfill, 'run_gh', side_effect=lambda args: calls.append(args) or ''):
             with redirect_stdout(io.StringIO()):
-                backfill.apply_labels('o/r', self.candidates, {2}, {'testFailure', 'windows', 'JDK21'})
+                backfill.apply_labels('o/r', self.candidates, {2}, {'testFailure', 'windows', 'linux'})
         self.assertEqual([], calls)
 
     def test_apply_counts_failures(self):
         with patch.object(backfill, 'run_gh', side_effect=backfill.GhError('boom')):
             with redirect_stdout(io.StringIO()), patch('sys.stderr', new=io.StringIO()):
                 failures = backfill.apply_labels('o/r', self.candidates, set(), {'testFailure'})
-        self.assertEqual(2, failures)
+        # Only #1 is edited: #2 has nothing to add and #4 is tagged epic.
+        self.assertEqual(1, failures)
 
     def test_main_summary_from_issues_file_makes_no_gh_calls(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -143,6 +161,69 @@ class TestBackfill(TestCase):
             backfill.parse_issue_numbers('abc')
 
 
+class TestSanitizeBody(TestCase):
+    def test_empty_and_none_input(self):
+        self.assertEqual('', backfill.sanitize_body())
+        self.assertEqual('', backfill.sanitize_body(''))
+        self.assertEqual('', backfill.sanitize_body(None))
+
+    def test_template_marker_is_kept(self):
+        self.assertEqual('**Failing Test Info**', backfill.sanitize_body('**Failing Test Info**\nTest Name: Foo'))
+
+    def test_text_without_marker_or_job_name_is_dropped(self):
+        self.assertEqual('', backfill.sanitize_body('Foo.java failed on windows aix\nMachine it fails on: mac'))
+
+    def test_only_the_first_job_name_line_is_kept(self):
+        body = ('**Failing Test Info**\n'
+                'Jenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_linux\n'
+                'Jenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_windows\n'
+                '**Failing Test Info**\n')
+        self.assertEqual('**Failing Test Info**\nJenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_linux',
+                         backfill.sanitize_body(body))
+
+    def test_backtick_fenced_block_is_removed(self):
+        body = 'before\n```\nJenkins Test Job Name: x windows\n**Failing Test Info**\n```\nafter\n'
+        self.assertEqual('', backfill.sanitize_body(body))
+
+    def test_tilde_fenced_block_is_removed(self):
+        body = 'before\n~~~text\nJenkins Test Job Name: x windows\n**Failing Test Info**\n~~~\nafter\n'
+        self.assertEqual('', backfill.sanitize_body(body))
+
+    def test_text_outside_the_fence_is_kept(self):
+        body = ('**Failing Test Info**\n```\nJenkins Test Job Name: x windows\n```\n'
+                'Jenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_linux\n')
+        self.assertEqual('**Failing Test Info**\nJenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_linux',
+                         backfill.sanitize_body(body))
+
+    def test_unclosed_fence_runs_to_the_end_of_the_body(self):
+        body = '**Failing Test Info**\n```\nJenkins Test Job Name: x windows\nmore log output\n'
+        self.assertEqual('**Failing Test Info**', backfill.sanitize_body(body))
+
+    def test_longer_outer_fence_is_not_closed_by_a_shorter_inner_fence(self):
+        body = ('````\n```\nJenkins Test Job Name: x aix\n```\nJenkins Test Job Name: y mac\n````\n'
+                'Jenkins Test Job Name: z linux\n')
+        self.assertEqual('Jenkins Test Job Name: z linux', backfill.sanitize_body(body))
+
+    def test_fence_is_not_closed_by_a_different_character(self):
+        body = '```\nJenkins Test Job Name: x aix\n~~~\nJenkins Test Job Name: y mac\n```\nJenkins Test Job Name: z linux\n'
+        self.assertEqual('Jenkins Test Job Name: z linux', backfill.sanitize_body(body))
+
+    def test_log_paste_in_a_code_fence_cannot_add_context_labels(self):
+        rules = load_config(REAL_CONFIG_PATH)
+        body = ('**Failing Test Info**\nTest Name: Foo\n'
+                '```\nJenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_windows\n```\n')
+        # The raw body would add context labels, the sanitized body must not.
+        self.assertIn('windows', labels_for(rules, title='Foo.java FAILED', body=body))
+        candidate = backfill.classify(rules, {'number': 7, 'title': 'Foo.java FAILED', 'body': body, 'labels': []})
+        self.assertEqual(['testFailure'], candidate['proposed'])
+        self.assertTrue(candidate['structured'])
+
+    def test_log_paste_in_a_code_fence_cannot_make_a_candidate(self):
+        rules = load_config(REAL_CONFIG_PATH)
+        body = '```\n**Failing Test Info**\nJenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_windows\n```\n'
+        self.assertIsNone(backfill.classify(rules, {'number': 8, 'title': 'Some chore', 'body': body, 'labels': []}))
+
+
 class TestEventMode(TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -164,7 +245,7 @@ class TestEventMode(TestCase):
             "action": "opened",
             "issue": {
                 "number": 42,
-                "title": "Foo.java FAILED on windows jdk21",
+                "title": "Foo.java FAILED on windows linux",
                 "body": "**Failing Test Info**\nTest Name: Foo",
                 "labels": [{"name": "bug"}],
                 "html_url": "https://github.com/o/r/issues/42"
@@ -176,7 +257,7 @@ class TestEventMode(TestCase):
         def mock_run_gh(args):
             calls.append(args)
             if args[:2] == ['label', 'list']:
-                return json.dumps([{"name": "testFailure"}, {"name": "windows"}, {"name": "JDK21"}])
+                return json.dumps([{"name": "testFailure"}, {"name": "windows"}, {"name": "linux"}])
             return ""
 
         with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
@@ -184,7 +265,7 @@ class TestEventMode(TestCase):
                 code = backfill.main(['--event', event_file, '--config', self.config_path])
         
         self.assertEqual(0, code)
-        self.assertIn(['issue', 'edit', '42', '--repo', 'adoptium/aqa-tests', '--add-label', 'testFailure,windows,JDK21'], calls)
+        self.assertIn(['issue', 'edit', '42', '--repo', 'adoptium/aqa-tests', '--add-label', 'testFailure,windows,linux'], calls)
 
     def test_non_failure_issue_gets_nothing(self):
         payload = {
@@ -226,7 +307,7 @@ class TestEventMode(TestCase):
             "action": "opened",
             "issue": {
                 "number": 44,
-                "title": "Foo.java FAILED on windows jdk21",
+                "title": "Foo.java FAILED on windows linux",
                 "body": "**Failing Test Info**\nTest Name: Foo",
                 "labels": [{"name": "testFailure"}, {"name": "bug"}],
                 "html_url": "https://github.com/o/r/issues/44"
@@ -238,7 +319,7 @@ class TestEventMode(TestCase):
         def mock_run_gh(args):
             calls.append(args)
             if args[:2] == ['label', 'list']:
-                return json.dumps([{"name": "testFailure"}, {"name": "windows"}, {"name": "JDK21"}])
+                return json.dumps([{"name": "testFailure"}, {"name": "windows"}, {"name": "linux"}])
             return ""
 
         with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
@@ -246,15 +327,15 @@ class TestEventMode(TestCase):
                 code = backfill.main(['--event', event_file, '--config', self.config_path])
         
         self.assertEqual(0, code)
-        # Should only add windows and JDK21 since testFailure already exists
-        self.assertIn(['issue', 'edit', '44', '--repo', 'adoptium/aqa-tests', '--add-label', 'windows,JDK21'], calls)
+        # Should only add windows and linux since testFailure already exists
+        self.assertIn(['issue', 'edit', '44', '--repo', 'adoptium/aqa-tests', '--add-label', 'windows,linux'], calls)
 
     def test_label_missing_from_repo_is_skipped(self):
         payload = {
             "action": "opened",
             "issue": {
                 "number": 45,
-                "title": "Foo.java FAILED on windows jdk21",
+                "title": "Foo.java FAILED on windows linux",
                 "body": "**Failing Test Info**\nTest Name: Foo",
                 "labels": [],
                 "html_url": "https://github.com/o/r/issues/45"
@@ -266,7 +347,7 @@ class TestEventMode(TestCase):
         def mock_run_gh(args):
             calls.append(args)
             if args[:2] == ['label', 'list']:
-                return json.dumps([{"name": "testFailure"}, {"name": "JDK21"}]) # windows missing
+                return json.dumps([{"name": "testFailure"}, {"name": "linux"}]) # windows missing
             return ""
 
         with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
@@ -274,5 +355,31 @@ class TestEventMode(TestCase):
                 code = backfill.main(['--event', event_file, '--config', self.config_path])
         
         self.assertEqual(0, code)
-        # Should only add testFailure and JDK21
-        self.assertIn(['issue', 'edit', '45', '--repo', 'adoptium/aqa-tests', '--add-label', 'testFailure,JDK21'], calls)
+        # Should only add testFailure and linux
+        self.assertIn(['issue', 'edit', '45', '--repo', 'adoptium/aqa-tests', '--add-label', 'testFailure,linux'], calls)
+
+    def test_non_failure_labeled_issues_are_skipped(self):
+        for number, label in ((46, 'epic'), (47, 'enhancement')):
+            with self.subTest(label=label):
+                payload = {
+                    "action": "opened",
+                    "issue": {
+                        "number": number,
+                        "title": "Foo.java FAILED on windows linux",
+                        "body": "**Failing Test Info**\nTest Name: Foo",
+                        "labels": [{"name": label}],
+                        "html_url": f"https://github.com/o/r/issues/{number}"
+                    }
+                }
+                event_file = self.write_event(payload)
+
+                calls = []
+                out = io.StringIO()
+                with patch.object(backfill, 'fetch_repo_labels', return_value={'testFailure', 'windows', 'linux'}):
+                    with patch.object(backfill, 'run_gh', side_effect=calls.append):
+                        with redirect_stdout(out):
+                            code = backfill.main(['--event', event_file, '--config', self.config_path])
+
+                self.assertEqual(0, code)
+                self.assertEqual([], calls)
+                self.assertIn(f'#{number}: skipped, tagged {label}', out.getvalue())

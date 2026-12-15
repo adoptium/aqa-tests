@@ -4,6 +4,7 @@ from unittest import TestCase
 from labeler_config import ConfigError, labels_for, load_config, parse_config, validate_pattern
 
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), '..', '..', '..', '.github', 'labeler.yml')
+TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', '..', '..', '.github', 'ISSUE_TEMPLATE', 'bug_report.md')
 
 # Snapshot of the labels that exist in adoptium/aqa-tests (`gh label list -R adoptium/aqa-tests`).
 REPO_LABELS = {
@@ -54,9 +55,11 @@ class TestConfigStructure(ConfigTestCase):
             'testFailure', 'windows', 'linux', 'mac', 'aix', 'alpine',
             'arch:x86-64', 'arch:s390x', 'arch:ppc64le', 'arch:armv7l',
             'type:openjdk', 'type:functional', 'type:system', 'type:jck', 'type:perf', 'type:external',
-            'JDK8', 'JDK11', 'JDK17', 'JDK21', 'JDK25', 'JDK26', 'JDK27',
         }
         self.assertEqual(expected, {rule.label for rule in self.rules})
+
+    def test_jdk_labels_are_not_configured(self):
+        self.assertEqual([], [rule.label for rule in self.rules if rule.label.startswith('JDK')])
 
     def test_obsolete_labels_are_never_applied(self):
         obsolete = {'java8', 'java9', 'java10', 'java18', 'solaris-sparc', 'canosp', 'AQA', 'SIGSEGV'}
@@ -73,42 +76,42 @@ class TestStructuredReports(ConfigTestCase):
         body = report('java/net/SocketOption/OptionsTest.java',
                       'Test_openjdk21_hs_extended.openjdk_x86-64_windows')
         found = self.labels('java/net/SocketOption/OptionsTest.java FAILED on Windows 11', body)
-        self.assertEqual({'testFailure', 'windows', 'arch:x86-64', 'type:openjdk', 'JDK21'}, set(found))
+        self.assertEqual({'testFailure', 'windows', 'arch:x86-64', 'type:openjdk'}, set(found))
 
     def test_issue_8022_riscv_report(self):
         body = report('hotspot/jtreg/serviceability/sa/ClhsdbScanOops.java',
                       'Test_openjdk27_hs_extended.openjdk_riscv64_linux')
         found = self.labels('ClhsdbScanOops FAILED in Test_openjdk27_hs_extended.openjdk_riscv64_linux', body)
-        self.assertEqual({'testFailure', 'linux', 'type:openjdk', 'JDK27'}, set(found))
+        self.assertEqual({'testFailure', 'linux', 'type:openjdk'}, set(found))
 
     def test_issue_6882_grinder_job_name_with_embedded_job(self):
         body = report('tools/javac/lambda/TestInvokeDynamic.java',
                       'Grinder (typically run in Test_openjdk8_hs_sanity.openjdk_arm_linux )')
         found = self.labels('tools/javac/lambda/TestInvokeDynamic.java FAILED in JDK8 on linux-arm', body)
-        self.assertEqual({'testFailure', 'linux', 'arch:armv7l', 'type:openjdk', 'JDK8'}, set(found))
+        self.assertEqual({'testFailure', 'linux', 'arch:armv7l', 'type:openjdk'}, set(found))
 
     def test_issue_7920_template_with_free_form_title(self):
         body = report('hotspot_gc_0', 'Test_openjdk11_hs_extended.openjdk_x86-64_mac')
         found = self.labels('JDK11: hotspot_gc_0 appears to cause x64 Mac node failure', body)
-        self.assertEqual({'testFailure', 'mac', 'arch:x86-64', 'type:openjdk', 'JDK11'}, set(found))
+        self.assertEqual({'testFailure', 'mac', 'arch:x86-64', 'type:openjdk'}, set(found))
 
     def test_template_body_alone_is_enough(self):
         self.assertIn('testFailure', self.labels('Something odd on a node', report()))
 
     def test_job_name_label_per_platform(self):
         cases = {
-            'Test_openjdk8_hs_extended.openjdk_x86-64_windows_testList_0': {'windows', 'arch:x86-64', 'JDK8', 'type:openjdk'},
-            'Test_openjdk25_hs_extended.openjdk_x86-64_mac': {'mac', 'arch:x86-64', 'JDK25', 'type:openjdk'},
-            'Test_openjdk21_hs_sanity.openjdk_aarch64_alpine-linux': {'alpine', 'linux', 'JDK21', 'type:openjdk'},
-            'Test_openjdk11_hs_extended.openjdk_s390x_linux': {'linux', 'arch:s390x', 'JDK11', 'type:openjdk'},
-            'Test_openjdk17_hs_extended.openjdk_ppc64le_linux_testList_2': {'linux', 'arch:ppc64le', 'JDK17', 'type:openjdk'},
-            'Test_openjdk11_hs_extended.openjdk_ppc64_aix_testList_2': {'aix', 'JDK11', 'type:openjdk'},
-            'Test_openjdk25_hs_dev.functional_riscv64_linux': {'linux', 'JDK25', 'type:functional'},
-            'Test_openjdk17_hs_extended.system_x86-64_linux': {'linux', 'arch:x86-64', 'JDK17', 'type:system'},
-            'Test_openjdk8_hs_extended.perf_x86-64_mac': {'mac', 'arch:x86-64', 'JDK8', 'type:perf'},
-            'Test_openjdk17_hs_extended.external_x86-64_linux': {'linux', 'arch:x86-64', 'JDK17', 'type:external'},
-            'Test_openjdk21_hs_extended.jck_x86-64_linux': {'linux', 'arch:x86-64', 'JDK21', 'type:jck'},
-            'Test_openjdk8_hs_sanity.openjdk_arm_linux': {'linux', 'arch:armv7l', 'JDK8', 'type:openjdk'},
+            'Test_openjdk8_hs_extended.openjdk_x86-64_windows_testList_0': {'windows', 'arch:x86-64', 'type:openjdk'},
+            'Test_openjdk25_hs_extended.openjdk_x86-64_mac': {'mac', 'arch:x86-64', 'type:openjdk'},
+            'Test_openjdk21_hs_sanity.openjdk_aarch64_alpine-linux': {'alpine', 'linux', 'type:openjdk'},
+            'Test_openjdk11_hs_extended.openjdk_s390x_linux': {'linux', 'arch:s390x', 'type:openjdk'},
+            'Test_openjdk17_hs_extended.openjdk_ppc64le_linux_testList_2': {'linux', 'arch:ppc64le', 'type:openjdk'},
+            'Test_openjdk11_hs_extended.openjdk_ppc64_aix_testList_2': {'aix', 'type:openjdk'},
+            'Test_openjdk25_hs_dev.functional_riscv64_linux': {'linux', 'type:functional'},
+            'Test_openjdk17_hs_extended.system_x86-64_linux': {'linux', 'arch:x86-64', 'type:system'},
+            'Test_openjdk8_hs_extended.perf_x86-64_mac': {'mac', 'arch:x86-64', 'type:perf'},
+            'Test_openjdk17_hs_extended.external_x86-64_linux': {'linux', 'arch:x86-64', 'type:external'},
+            'Test_openjdk21_hs_extended.jck_x86-64_linux': {'linux', 'arch:x86-64', 'type:jck'},
+            'Test_openjdk8_hs_sanity.openjdk_arm_linux': {'linux', 'arch:armv7l', 'type:openjdk'},
         }
         for job, expected in cases.items():
             with self.subTest(job=job):
@@ -126,7 +129,7 @@ class TestStructuredReports(ConfigTestCase):
         console = 'C:\\windows\\system32 aix macOS alpine s390x jdk8 jdk25 arm32 sanity.perf'
         found = self.labels('Foo.java FAILED', report(job='Test_openjdk11_hs_extended.openjdk_s390x_linux',
                                                       console=console))
-        self.assertEqual({'testFailure', 'linux', 'arch:s390x', 'type:openjdk', 'JDK11'}, set(found))
+        self.assertEqual({'testFailure', 'linux', 'arch:s390x', 'type:openjdk'}, set(found))
 
     def test_context_labels_are_only_read_from_the_job_name_line(self):
         body = 'Test Name: x\nMachine it fails on: windows aix\n' + report(job='Test_openjdk8_hs_sanity.openjdk_x86-64_linux')
@@ -165,14 +168,14 @@ class TestFreeFormReports(ConfigTestCase):
     def test_title_context_labels(self):
         cases = {
             'JShellHeapDumpTest fails consistently on Windows': {'windows'},
-            'jdk17+ tools/jlink/JLinkTest.java failed on window32, arm-linux': {'JDK17', 'linux', 'arch:armv7l'},
+            'jdk17+ tools/jlink/JLinkTest.java failed on window32, arm-linux': {'linux', 'arch:armv7l'},
             'java/lang/management/MemoryMXBean/LowMemoryTest2.sh Mac x64 test failure': {'mac', 'arch:x86-64'},
-            'java/lang/String/concat/IntegerMinValue.java jdk21 failed on AIX': {'aix', 'JDK21'},
-            'jdk8 alpine x64 - tools/launcher/ExecutionEnvironment.java failed': {'alpine', 'arch:x86-64', 'JDK8'},
-            'JDK8 linux-arm Foo.java failed': {'linux', 'arch:armv7l', 'JDK8'},
-            'jdk25u Foo.java fails on s390x linux': {'JDK25', 'arch:s390x', 'linux'},
-            'JDK 17 Foo.java fails on ppc64le': {'JDK17', 'arch:ppc64le'},
-            'openjdk21 Foo.java fails': {'JDK21'},
+            'java/lang/String/concat/IntegerMinValue.java jdk21 failed on AIX': {'aix'},
+            'jdk8 alpine x64 - tools/launcher/ExecutionEnvironment.java failed': {'alpine', 'arch:x86-64'},
+            'JDK8 linux-arm Foo.java failed': {'linux', 'arch:armv7l'},
+            'jdk25u Foo.java fails on s390x linux': {'arch:s390x', 'linux'},
+            'JDK 17 Foo.java fails on ppc64le': {'arch:ppc64le'},
+            'openjdk21 Foo.java fails': set(),
         }
         for title, expected in cases.items():
             with self.subTest(title=title):
@@ -204,7 +207,7 @@ class TestNegativeCases(ConfigTestCase):
                 'Primary Platforms: aarch64_linux,aarch64_mac,x86-64_linux,x86-64_mac,x86-64_windows\n'
                 '### Primary Tasks\n- [x] https://github.com/adoptium/aqa-tests/issues/7985\n')
         found = self.labels('November 2026 Release AQAvit Activities - JDK17', body)
-        self.assertEqual({'JDK17'}, set(found))
+        self.assertEqual([], found)
 
     def test_epic_body_is_ignored(self):
         body = 'This issue tracks per release metrics for windows linux aix mac, extended.openjdk and JDK21 runs.'
@@ -215,10 +218,19 @@ class TestNegativeCases(ConfigTestCase):
             with self.subTest(title=title):
                 self.assertEqual([], self.labels(title))
 
-    def test_unlabeled_jdk_versions(self):
-        for title in ('jdk18 Foo.java', 'JDK 80 something', 'jdk-1.8 thing', 'jdk118'):
+    def test_jdk_versions_are_never_labeled(self):
+        for title in ('jdk8 Foo.java FAILED', 'JDK 17 Foo.java FAILED', 'jdk21u Foo.java FAILED', 'jdk18 Foo.java',
+                      'JDK 80 something', 'jdk-1.8 thing', 'jdk118'):
             with self.subTest(title=title):
                 self.assertEqual([], [x for x in self.labels(title) if x.startswith('JDK')])
+
+    def test_workflow_failure_title_is_not_testfailure(self):
+        self.assertNotIn('testFailure', self.labels('Workflow build FAILED on windows'))
+
+    def test_failing_test_report_template_matches_testfailure(self):
+        with open(TEMPLATE_PATH, encoding='utf-8') as f:
+            template = f.read()
+        self.assertIn('testFailure', self.labels(body=template))
 
     def test_bare_arm_is_not_armv7l(self):
         self.assertNotIn('arch:armv7l', self.labels('Foo.java FAILED on ARM macOS'))
