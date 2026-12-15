@@ -187,9 +187,11 @@ If the parent has no Jenkins link yet, or the links return no data, do not guess
 ### New pipeline structure (`ci-adoptium-pipelines`)
 
 - The **launch** job (`.../Build_openjdk_launchers/Build_openjdk<N>_launch/<n>/`) has the description `GROUP_UID: <group-uid>` and starts one **platform build** job per platform,
-  `.../Build_openjdk/Build_openjdk<N>_<distro>_<arch>_<os>` (for example `Build_openjdk21_temurin_x86-64_linux`), in the `Build_openjdk` folder beside the launch job's `Build_openjdk_launchers` folder
+  `.../Build_openjdk/Build_openjdk<N>_<distro>_<arch>_<os>` (for example `Build_openjdk21_temurin_x64_linux`), in the `Build_openjdk` folder beside the launch job's `Build_openjdk_launchers` folder
   (for example `Adoptium_Pipelines/release/Build_openjdk/...`). It waits for them, so the launch console names the platform build and number it started, and the platform build's own
-  `api/json` `actions` parameters contain the same `GROUP_UID`. `<arch>`/`<os>` use the AQA names (`x86-64`, `aarch64`, ...; `linux`, `windows`, ...), so they map directly onto the platform in the child issue.
+  `api/json` `actions` parameters contain the same `GROUP_UID`. `<arch>`/`<os>` are the `arch`/`os` values from the config repo's platform configuration, not the AQA names: x86-64 platforms use `x64` (so the `x86-64_linux` platform is built by
+  `Build_openjdk21_temurin_x64_linux`, `x86-64_windows` by `..._x64_windows`, `x86-64_alpine-linux` by `..._x64_alpine-linux`), while `aarch64`, `ppc64le`, `s390x`, `ppc64`, `riscv64` and the OS names are unchanged.
+  Map the child issue's platform (AQA naming, e.g. `x86-64_linux`) to the job by replacing `x86-64` with `x64`; do not search for an `x86-64` job name. The AQA/JCK pipelines and `Test_...` jobs still use the AQA `x86-64` name.
 - A **platform build** job has the description `BUILD_UID: <uid> | GROUP_UID: <group-uid>`. Its `140-aqa-tests` and (when enabled) `150-tck-tests` stages start the test pipelines asynchronously and append a link
   `AQA_Test_Pipeline… #<n>` / `AQA_Test_Pipeline_JCK #<n>` to that same description. Read these links from the platform build's `description`; the AQA and JCK pipelines are **not** started by the launch job and
   are not given the `GROUP_UID` as a parameter.
@@ -344,7 +346,7 @@ Allowed routes:
 | `getTestInfoByBuildInfo` | `url`, `buildName`, `buildNum` | TRSS record for one Jenkins build (gives its `_id`, `tests`, result) |
 | `getTotals` | `id`, or `url`+`buildName`+`buildNum` | `{passed, failed, disabled, skipped, executed, total}` |
 | `getChildBuilds` | `parentId` | Direct children of a build |
-| `getAllChildBuilds` | `parentId`, or `url`+`buildName`+`buildNum`; optional `buildResult` (prefix `!` to negate, e.g. `!SUCCESS`), `testSummaryResult`, `buildNameRegex` | All descendant builds of one `AQA_Test_Pipeline_*` build (its `Test_...` jobs). Preferred way to list a pipeline's child test jobs; always scope it to one pipeline build and filter, e.g. `buildResult=!SUCCESS` for the ones needing triage, or `buildNameRegex` for one target |
+| `getAllChildBuilds` | **`parentId` only** (the `_id` from `getTestInfoByBuildInfo`); optional `buildResult` (prefix `!` to negate, e.g. `!SUCCESS`), `testSummaryResult`, `buildNameRegex` | All descendant builds of one `AQA_Test_Pipeline_*` build (its `Test_...` jobs). Preferred way to list a pipeline's child test jobs; filter, e.g. `buildResult=!SUCCESS` for the ones needing triage, or `buildNameRegex` for one target. Never use the `url`+`buildName`+`buildNum` form: the route then has no starting build, so it traverses the whole TRSS collection and returns unrelated builds |
 | `getBuildHistory` | **`parentId` is required**, plus `limit` (always set, e.g. 50), optional `asc`, and field filters (e.g. `buildName`, `buildResult`) | Direct children of one build, newest first, capped. Only ever call it with a `parentId`; see below |
 | `getParents` | `id` | Chain of parent builds |
 | `getRemoteJckBuildInfo` | `url`, `buildName` (`AQA_Test_Pipeline_JCK`), `buildNum` | Remote JCK jobs launched by a JCK pipeline, with `remoteUrl` and `buildResult` |
@@ -359,7 +361,7 @@ or an error means the build is not (yet) in TRSS; do not treat that as a test re
 
 **Keep TRSS queries small.** Broad queries put TRSS under heavy load and can leave it unresponsive. Never ask TRSS for unbounded or recent-builds-of-a-job listings, and never poll it or send a "ping" query.
 `getBuildHistory` is allowed **only with a `parentId`** (and a `limit`); without `parentId` it returns the latest builds of everything (or of a whole job) and is exactly the kind of call that overloads TRSS, so never call it without `parentId`. Always identify the exact build first (the Jenkins URL of one `AQA_Test_Pipeline_*` build or one `Test_...` job, via `parseJenkinsUrl` / `getTestInfoByBuildInfo`),
-then query only below it: to find the child test jobs of an `AQA_Test_Pipeline_*` build use `getAllChildBuilds` with that build's `url`+`buildName`+`buildNum` (or its `_id` as `parentId`) and a `buildResult` or `buildNameRegex` filter
+then query only below it: to find the child test jobs of an `AQA_Test_Pipeline_*` build get its `_id` from `getTestInfoByBuildInfo` and call `getAllChildBuilds` with that `_id` as `parentId` (never with `url`+`buildName`+`buildNum`) and a `buildResult` or `buildNameRegex` filter
 where you only need some of them; use `getChildBuilds` for direct children only. Do not call `getAllChildBuilds` on a release pipeline above the `AQA_Test_Pipeline_*` level.
 Spell route names exactly as in the table above.
 
