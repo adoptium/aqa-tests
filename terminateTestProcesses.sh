@@ -118,6 +118,10 @@ elif [ `uname` = "Darwin" ]; then
 else
   echo "Unix type machine.."
 
+echo "###################"
+cat "/Users/jenkins/jck_run/arctic/linux/player.properties"
+echo "###################"
+
   # Match anything that is most likely a jck test job or process related
   match_str="java.*jck|jdkbinary.*java|java.*javatest|java.*-Xfuture|X.*vfb|rmid|rmiregistry|tnameserv|make"
 
