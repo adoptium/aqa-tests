@@ -119,7 +119,7 @@ else
   echo "Unix type machine.."
 
 echo "###################"
-cat "/Users/jenkins/jck_run/arctic/linux/player.properties"
+cat "/home/jenkins/jck_run/arctic/linux/player.properties"
 echo "###################"
 
   # Match anything that is most likely a jck test job or process related
