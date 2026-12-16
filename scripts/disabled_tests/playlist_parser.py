@@ -239,6 +239,11 @@ def parse_all_files(playlist_files: Iterable[str]) -> List[Disable]:
     return all_disables
 
 
+def validate_all_files(playlist_files: Iterable[str], schema: lxml.etree.XMLSchema) -> int:
+    """Placeholder: validate every file against `schema` (implemented in Sub-Task 3)."""
+    raise NotImplementedError('validate_all_files is not implemented yet')
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate disabled test list JSON file from "
                                                  "playlist.xml files", allow_abbrev=False)
