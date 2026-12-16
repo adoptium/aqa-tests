@@ -279,24 +279,29 @@ echo "--------------------------------------------------------------------------
 cat player.properties
 echo "---------------------------------------------------------------------------"
 
-echo "Starting player in background with RMI..."
-ARCTIC_CMD="$ARCTIC_JDK $ARCTIC_BACKEND_OPTIONS -Darctic.scope=$VERSION -Darctic.logLevel=TRACE -jar ${LIB_DIR}/arctic.jar -p"
+startArcticPlayer() {
+    echo "Starting player in background with RMI..."
+    ARCTIC_CMD="$ARCTIC_JDK $ARCTIC_BACKEND_OPTIONS -Darctic.scope=$VERSION -Darctic.logLevel=TRACE -jar ${LIB_DIR}/arctic.jar -p"
+    echo $ARCTIC_CMD
+    $ARCTIC_CMD &
+    rc=$?
+    if [ $rc -ne 0 ]; then
+       echo "Unable to start Arctic player, rc=$rc"
+       if [[ -n $twm_pid ]]; then
+         kill $twm_pid 2>/dev/null
+       fi
+       return $rc
+    fi
+    # Sleep longer for Arctic RMI to start up...
+    sleep $SLEEP_TIME
+    sleep $SLEEP_TIME
+}
 
-echo $ARCTIC_CMD
-$ARCTIC_CMD &
-
-rc=$?
-if [ $rc -ne 0 ]; then
-   echo "Unable to start Arctic player, rc=$rc"
-   if [[ -n $twm_pid ]]; then
-     kill $twm_pid 2>/dev/null
-   fi
-   exit $rc
-fi
-
-# Sleep longer for Arctic RMI to start up...
-sleep $SLEEP_TIME
-sleep $SLEEP_TIME
+stopArcticPlayer() {
+    echo "Terminating Arctic CLI..."
+    ${ARCTIC_JDK} -jar ${LIB_DIR}/arctic.jar -c terminate 2>/dev/null
+    sleep $SLEEP_TIME
+}
 
 echo "Java under test: $TEST_JDK_HOME"
 # twm &
@@ -421,6 +426,9 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
               echo "Skipping: $ARCTIC_GROUP $ARCTIC_TESTCASE"
             else
               skipped=false
+              # Start Arctic player for this testcase
+              startArcticPlayer
+
               # Start TESTCASE...
               ${TEST_CMDLINE} &
               test_pid=$!
@@ -441,6 +449,7 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
                 echo "ERROR: Test class failed prior to playback."
                 FAILED_TESTS+=("${ARCTIC_GROUP}/${ARCTIC_TESTCASE}")
                 overallSuccess=false
+                stopArcticPlayer
               fi
             else
               # Testcase started, start Arctic playback...
@@ -457,6 +466,8 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
                   echo "Unable to start playback for testcase $ARCTIC_GROUP/$ARCTIC_TESTCASE, rc=$rc"
                   FAILED_TESTS+=("${ARCTIC_GROUP}/${ARCTIC_TESTCASE}")
                   overallSuccess=false
+                  kill $test_pid 2>/dev/null
+                  stopArcticPlayer
               else
                 sleep $SLEEP_TIME
 
@@ -528,6 +539,9 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
                 kill $test_pid 2>/dev/null
                 sleep $SLEEP_TIME
 
+                # Stop Arctic player
+                stopArcticPlayer
+
                 if [[ $success != true ]]; then
                     FAILED_TESTS+=("${ARCTIC_GROUP}/${ARCTIC_TESTCASE}")
                     overallSuccess=false
@@ -543,9 +557,6 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
   fi
  done
 done
-
-echo "Terminating Arctic CLI..."
-${ARCTIC_JDK} -jar ${LIB_DIR}/arctic.jar -c terminate
 
 if [[ -n $twm_pid ]]; then
   kill $twm_pid 2>/dev/null
