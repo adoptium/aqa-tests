@@ -301,13 +301,15 @@ ARCH_OS_LIST.each { ARCH_OS ->
                                 <br/>sparcv9_solaris
                                 <br/>riscv64_linux
                                 <br/>multiple platforms (comma separated values): x86-64_linux,x86-64_mac
-                                <br/>all platforms: all (this set actually excludes some secondary platforms and varies based on JDK_VERSION/JDK_IMPL selected)
-                                <br/>all OS-constrained platforms (only platforms already supported by "all" can be executed):
+                                <br/>all OS-constrained platforms:
                                 <br/>all_linux
                                 <br/>all_mac
                                 <br/>all_windows
                                 <br/>all_aix
-                                <br/>Please refer to PLATFORM_MAP in https://github.com/adoptium/aqa-tests/blob/master/buildenv/jenkins/openjdk_tests<br/>''')
+                                <br/>Please refer to PLATFORM_MAP in https://github.com/adoptium/aqa-tests/blob/master/buildenv/jenkins/openjdk_tests
+                                <br/>Note: For platforms that require dynamic nodes, set CLOUD_PROVIDER as per:
+                                <br/>https://github.com/adoptium/aqa-tests/blob/master/buildenv/jenkins/config/temurin/default.json
+                                <br/>For multiple platforms with different CLOUD_PROVIDER requirements, use job AQA_Test_Pipeline<br/>''')
 							stringParam('LABEL', "", "Jenkins node label to run on. Leave this blank for the default value specified in PLATFORM_MAP. Set to node name to run on a particular machine.")
 							stringParam('LABEL_ADDITION', "", "Additional label(s) to append to LABEL. Usually when you want to add a label to the default value.")
 							booleanParam('DOCKER_REQUIRED', DOCKER_REQUIRED, "Is docker required? True, if BUILD_LIST contains external.")
