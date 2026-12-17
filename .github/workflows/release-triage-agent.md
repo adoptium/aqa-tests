@@ -9,6 +9,7 @@ on:
         description: "Optional: number of a single 'Release AQAvit Activities' issue to process (default: all open ones)"
         required: false
         type: string
+if: github.repository_owner == 'adoptium'
 permissions:
   contents: read
   issues: read
