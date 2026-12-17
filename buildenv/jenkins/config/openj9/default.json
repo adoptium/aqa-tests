@@ -7,7 +7,7 @@
         "GLOBAL_BUILD_CONFIG": {
             "JDK_REPO": "https://github.com/ibmruntimes/openj9-openjdk-jdk",
             "JDK_BRANCH": "openj9",
-            "OPENJ9_BRANCH": "master",
+            "OPENJ9_BRANCH": "main",
             "VENDOR_TEST_REPOS": "",
             "VENDOR_TEST_BRANCHES": "",
             "VENDOR_TEST_DIRS": "",
@@ -23,14 +23,14 @@
             "RERUN_FAILURE": true,
             "RERUN_ITERATIONS": "3",
             "BUILD_LIST": "",
-            "TIME_LIMIT": "10",
+            "TIME_LIMIT": "24",
             "ADDITIONAL_TEST_PARAMS": {}
         },
         "TARGET_SPECIFIC_CONFIG": {
             "functional": {
                 "DYNAMIC_COMPILE": true,
                 "KEEP_REPORTDIR": true,
-                "VENDOR_TEST_REPOS": "git@github.ibm.com:runtimes/test.git",
+                "VENDOR_TEST_REPOS": "https://github.ibm.com/runtimes/test.git",
                 "VENDOR_TEST_BRANCHES": "master",
                 "VENDOR_TEST_DIRS": "functional"
             },
@@ -51,7 +51,7 @@
             },
             "jck": {
                 "KEEP_REPORTDIR": true,
-                "VENDOR_TEST_REPOS": "git@github.ibm.com:runtimes/jck.git",
+                "VENDOR_TEST_REPOS": "https://github.ibm.com/runtimes/jck.git",
                 "VENDOR_TEST_BRANCHES": "main",
                 "VENDOR_TEST_DIRS": "jck"
             },
@@ -73,7 +73,7 @@
                 "KEEP_REPORTDIR": true
             },
             "special.openjdk": {
-                "VENDOR_TEST_REPOS": "git@github.ibm.com:runtimes/osb-tests.git",
+                "VENDOR_TEST_REPOS": "https://github.ibm.com/runtimes/osb-tests.git",
                 "VENDOR_TEST_BRANCHES": "ibm_tlda",
                 "VENDOR_TEST_DIRS": "openjdk"
             }

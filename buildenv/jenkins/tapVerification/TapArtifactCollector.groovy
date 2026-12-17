@@ -34,12 +34,12 @@
  *   and identifies every build whose cause chain traces back to the specified
  *   PIPELINE_NAME + BUILD_NUMBERS.  Matching works in two steps:
  *
- *   Step A — check direct cause (no auth required):
+ *   Step A — check direct cause:
  *     Each AQA_Test_Pipeline_RELEASE build records its immediate upstream cause
  *     (an intermediate build-scripts per-platform job).  If that job itself
  *     matches PIPELINE_NAME + build number, we are done.
  *
- *   Step B — climb one level (auth required):
+ *   Step B — climb one level:
  *     The immediate upstream is normally a per-platform build-scripts job
  *     (e.g. jdk8u-release-linux-arm-temurin), not the top-level release pipeline.
  *     The pipeline fetches that intermediate build via the Jenkins REST API
@@ -112,6 +112,8 @@ pipeline {
     environment {
         // Bind JENKINS_AUTH (user:token) at pipeline level so it is available
         // to all sh steps including those called from helper functions.
+        // Anonymous access to Jenkins is blocked, so every Jenkins REST/artifact
+        // request must authenticate with it.
         // The value is masked in logs by Jenkins automatically.
         JENKINS_AUTH = credentials('eclipse_temurin_bot_email_and_token')
     }
@@ -166,13 +168,11 @@ pipeline {
                         def num = b.number as int
                         def buildApiUrl = "${env.JENKINS_URL}job/${jobPath}/${num}/api/json" +
                             "?tree=number,displayName,description,actions%5Bcauses%5BupstreamProject,upstreamBuild,upstreamUrl,shortDescription%5D%5D"
-                        // AQA_Test_Pipeline_RELEASE is public — no auth needed here.
-                        def info = fetchJson(buildApiUrl, "'${testJob}' #${num}", false)
+                        def info = fetchJson(buildApiUrl, "'${testJob}' #${num}")
                         if (!info) return
 
                         // Gate: cause chain must match PIPELINE_NAME + one of BUILD_NUMBERS.
-                        // useAuth=true so the parent build-scripts fetch uses $JENKINS_AUTH from env.
-                        if (!isBuildTriggeredBy(info, pipelineName, targetBuildNums, 3, true)) return
+                        if (!isBuildTriggeredBy(info, pipelineName, targetBuildNums)) return
 
                         // Platform always comes from the build's own display name / description,
                         // since each build is for exactly one platform regardless of which
@@ -205,7 +205,7 @@ pipeline {
                         echo "  Downloading artifacts from '${testJob}' #${bNum} → ${zipName} ..."
                         try {
                             def artifactZipUrl = "${env.JENKINS_URL}job/${jobPath}/${bNum}/artifact/*zip*/archive.zip"
-                            sh "curl -sf -o '${zipName}' '${artifactZipUrl}'"
+                            sh "curl -sf -u \"\$JENKINS_AUTH\" -o '${zipName}' '${artifactZipUrl}'"
                         } catch (Exception e) {
                             echo "  WARNING: Failed to download artifacts for build #${bNum}: ${e.message}"
                         }
@@ -394,12 +394,12 @@ def jsonStr(def value) {
 
 /**
  * Fetch a URL with curl and return a parsed JSON map.
- * @param useAuth  When true, passes -u "$JENKINS_AUTH" to curl. JENKINS_AUTH must already
- *                 be bound in the shell environment via withCredentials — it is never
- *                 interpolated into the Groovy string, eliminating the insecure-interpolation warning.
+ * @param useAuth  When true (default), passes -u "$JENKINS_AUTH" to curl. JENKINS_AUTH must
+ *                 already be bound in the shell environment — it is never interpolated into
+ *                 the Groovy string, eliminating the insecure-interpolation warning.
  * Returns null on failure.
  */
-def fetchJson(String url, String label, boolean useAuth = false) {
+def fetchJson(String url, String label, boolean useAuth = true) {
     try {
         def script = useAuth
             ? "curl -sf --connect-timeout 10 -u \"\$JENKINS_AUTH\" '${url}'"
@@ -427,9 +427,9 @@ def fetchJson(String url, String label, boolean useAuth = false) {
  *   • Structured: upstreamProject contains pipelineName AND upstreamBuild is in targetBuildNums.
  *   • Text fallback (shortDescription): "Started by upstream project … build number 130"
  *
- * @param useAuth  When true, fetches of parent builds use $JENKINS_AUTH (must be bound via withCredentials).
+ * @param useAuth  When true (default), fetches of parent builds use $JENKINS_AUTH.
  */
-def isBuildTriggeredBy(def buildInfo, String pipelineName, Set targetBuildNums, int maxDepth = 3, boolean useAuth = false) {
+def isBuildTriggeredBy(def buildInfo, String pipelineName, Set targetBuildNums, int maxDepth = 3, boolean useAuth = true) {
     def current = buildInfo
     for (int depth = 0; depth < maxDepth; depth++) {
         def actions = current?.actions ?: []

@@ -14,7 +14,6 @@
 
 set +e
 
-active_versions=("24" "21" "17" "11" "default")
 SLEEP_TIME=5
 export LC_ALL=POSIX
 
@@ -156,6 +155,8 @@ if [ "$VERSION" -eq 8 ]; then
 fi
 
 OSNAME="Unknown"
+ARCTIC_BACKEND_OPTIONS=""
+ARCTIC_TESTCASE_OPTIONS=""
 if [[ $SPEC =~ osx.* ]]; then
     OSNAME="mac"
     JENKINS_HOME_DIR="/Users/jenkins"
@@ -168,10 +169,19 @@ elif [[ $SPEC =~ linux.* ]]; then
     setupLinuxEnv
 elif [[ $SPEC =~ win.* ]]; then
     OSNAME="windows"
+    ARCTIC_BACKEND_OPTIONS="-Djava.awt.headless=false"
+    ARCTIC_TESTCASE_OPTIONS="-Djava.awt.headless=false"
     JENKINS_HOME_DIR="c:/Users/jenkins"
     PPROP_LINE='s#arctic.common.repository.json.path.*$#arctic.common.repository.json.path = c:/Users/jenkins/jck_run/arctic/windows/arctic_tests#g'
     setupWindowsEnv
 fi
+
+# Echo ARCTIC_JDK version
+echo "Using ARCTIC_JDK=${ARCTIC_JDK}"
+echo "##############################"
+$ARCTIC_JDK -version &> arctic_jdk.info
+cat arctic_jdk.info
+echo "##############################"
 
 if [[ $TEST_GROUP =~ "custom" ]]; then
     if [ -z "$TEST_DIR_OR_CASES" ]; then
@@ -189,16 +199,70 @@ fi
 JCK_MATERIAL="$JENKINS_HOME_DIR/jck_root/JCK${VERSION}-unzipped/JCK-runtime-${JCK_VERSION_NUMBER}"
 
 if [ $SPEC = "linux_ppc-64_le" ]; then
-    wget -q https://ci.adoptium.net/job/Build_Arctic_ppc64le_linux/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
+    wget https://ci.adoptium.net/userContent/arctic-0.8.1-ppc64le.jar
+    mv arctic-0.8.1-ppc64le.jar ${LIB_DIR}/arctic.jar
 elif [ $SPEC = "linux_390-64" ]; then
-    wget -q https://ci.adoptium.net/job/Build_Arctic_s390x_linux/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
+    wget https://ci.adoptium.net/userContent/arctic-0.8.1-s390x.jar
+    mv arctic-0.8.1-s390x.jar ${LIB_DIR}/arctic.jar
 else
-    wget -q https://ci.adoptium.net/job/Build_Arctic/lastSuccessfulBuild/artifact/upload/arctic-0.8.1.jar
+    wget https://ci.adoptium.net/userContent/arctic-0.8.1.jar
+    mv arctic-0.8.1.jar ${LIB_DIR}/arctic.jar
 fi
 
-mv arctic-0.8.1.jar ${LIB_DIR}/arctic.jar
-
 cp $JENKINS_HOME_DIR/jck_run/arctic/$OSNAME/player.properties .
+
+echo "Injecting new Arctic properties for new edge tolerance setting to player.properties"
+echo "" >> player.properties
+echo "############### NEW ################" >> player.properties
+echo "arctic.common.backend.nativeCaptureTool.linux = gnome-screenshot" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.enabled = true" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.tolerance = 2" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.margin = 2" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.shadow.darkness = 0.6" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.shadow.tolerance = 3" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.background.boundary.top = 30" >> player.properties
+echo "arctic.player.backend.sc.pixel.background.boundary.bottom = 20" >> player.properties
+echo "arctic.player.backend.sc.pixel.background.boundary.left = 20" >> player.properties
+echo "arctic.player.backend.sc.pixel.background.boundary.right = 20" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.gradient = 24" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.radius = 1" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.maxExcused = 0.10" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.align.vertical.enabled = true" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.align.vertical.maxShift = 8" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.blend.overshoot = 1.0" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.patch.maxShift = 8" >> player.properties
+
+echo "arctic.player.backend.sc.pixel.edge.maxUnexcused = 30" >> player.properties
+
+# Add "edge" to the pixel checks sequence (after "confidence", matching its run priority) if not already present
+EDGE_CHECK_SED='/^arctic\.player\.backend\.sc\.pixel\.checks/{/(=|,)[[:space:]]*edge[[:space:]]*(,|$)/!s/confidence[[:space:]]*,/confidence, edge,/;}'
+if [ $OSNAME = "mac" ]; then
+  sed -i '' -E "$EDGE_CHECK_SED" player.properties
+else
+  sed -i -E "$EDGE_CHECK_SED" player.properties
+fi
+
+# Update "arctic.player.fast.mode" to true
+FAST_MODE_SED='s/^arctic\.player\.fast\.mode.*$/arctic.player.fast.mode = true/'
+if [ $OSNAME = "mac" ]; then
+  sed -i '' -E "$FAST_MODE_SED" player.properties
+else
+  sed -i -E "$FAST_MODE_SED" player.properties
+fi
+
 echo "Player properties line is $PPROP_LINE"
 if [ $OSNAME = "mac" ]; then
   sed -i '' "$PPROP_LINE" player.properties
@@ -215,24 +279,54 @@ echo "--------------------------------------------------------------------------
 cat player.properties
 echo "---------------------------------------------------------------------------"
 
-echo "Starting player in background with RMI..."
-$ARCTIC_JDK -Darctic.scope=$VERSION -Darctic.logLevel=TRACE -jar ${LIB_DIR}/arctic.jar -p &
-rc=$?
-if [ $rc -ne 0 ]; then
-   echo "Unable to start Arctic player, rc=$rc"
-   if [[ -n $twm_pid ]]; then
-     kill $twm_pid 2>/dev/null
-   fi
-   exit $rc
-fi
+startArcticPlayer() {
+    echo "Starting player in background with RMI..."
+    ARCTIC_CMD="$ARCTIC_JDK $ARCTIC_BACKEND_OPTIONS -Darctic.scope=$VERSION -Darctic.logLevel=TRACE -jar ${LIB_DIR}/arctic.jar -p"
+    echo $ARCTIC_CMD
+    $ARCTIC_CMD &
+    rc=$?
+    if [ $rc -ne 0 ]; then
+       echo "Unable to start Arctic player, rc=$rc"
+       if [[ -n $twm_pid ]]; then
+         kill $twm_pid 2>/dev/null
+       fi
+       return $rc
+    fi
+    # Sleep longer for Arctic RMI to start up...
+    sleep $SLEEP_TIME
+    sleep $SLEEP_TIME
+}
 
-# Sleep longer for Arctic RMI to start up...
-sleep $SLEEP_TIME
-sleep $SLEEP_TIME
+stopArcticPlayer() {
+    echo "Terminating Arctic CLI..."
+    ${ARCTIC_JDK} -jar ${LIB_DIR}/arctic.jar -c terminate 2>/dev/null
+    sleep $SLEEP_TIME
+}
 
 echo "Java under test: $TEST_JDK_HOME"
 # twm &
 TOP_DIR=$JENKINS_HOME_DIR/jck_run/arctic/$OSNAME/arctic_tests
+
+# Discover recording versions from the folders in TOP_DIR: numeric folders in reverse
+# numerical order, followed by the "default" folder. Any other folder is ignored.
+active_versions=()
+numeric_versions=()
+for d in "${TOP_DIR}"/*/; do
+  v=$(basename "$d")
+  if [[ "$v" =~ ^[0-9]+$ ]]; then
+    numeric_versions+=("$v")
+  fi
+done
+if [[ ${#numeric_versions[@]} -gt 0 ]]; then
+  while IFS= read -r v; do
+    active_versions+=("$v")
+  done < <(printf '%s\n' "${numeric_versions[@]}" | sort -rn)
+fi
+if [[ -d "${TOP_DIR}/default" ]]; then
+  active_versions+=("default")
+fi
+echo "Arctic recording versions: ${active_versions[*]}"
+
 echo "TEST_GROUP is $TEST_GROUP, OSNAME is $OSNAME, VERSION is $VERSION, STARTING_SCOPE is $STARTING_SCOPE"
 
 hasRunTests=false
@@ -307,11 +401,11 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
             echo "         JCK class: ${TEST_CLASS}"
 
             if [ $OSNAME = "windows" ]; then
-                TEST_CMDLINE="${TEST_JDK_HOME}/bin/java -Dmultitest.testcaseOrder=sorted -classpath '\";${JCK_MATERIAL}/classes;\"' ${TEST_CLASS} -TestDirURL file:${JCK_MATERIAL}/tests/${ARCTIC_GROUP}/${JCK_TESTCASE} -TestCaseID ${JCK_TEST}"
+                TEST_CMDLINE="${TEST_JDK_HOME}/bin/java ${ARCTIC_TESTCASE_OPTIONS} -Dmultitest.testcaseOrder=sorted -classpath '\";${JCK_MATERIAL}/classes;\"' ${TEST_CLASS} -TestDirURL file:${JCK_MATERIAL}/tests/${ARCTIC_GROUP}/${JCK_TESTCASE} -TestCaseID ${JCK_TEST}"
             elif [ $OSNAME = "mac" ]; then
-                TEST_CMDLINE="${TEST_JDK_HOME}/bin/java -Dswing.defaultlaf=javax.swing.plaf.metal.MetalLookAndFeel -Dmultitest.testcaseOrder=sorted -classpath :${JCK_MATERIAL}/classes: ${TEST_CLASS} -TestDirURL file:${JCK_MATERIAL}/tests/${ARCTIC_GROUP}/${JCK_TESTCASE} -TestCaseID ${JCK_TEST}"
+                TEST_CMDLINE="${TEST_JDK_HOME}/bin/java ${ARCTIC_TESTCASE_OPTIONS} -Dswing.defaultlaf=javax.swing.plaf.metal.MetalLookAndFeel -Dmultitest.testcaseOrder=sorted -classpath :${JCK_MATERIAL}/classes: ${TEST_CLASS} -TestDirURL file:${JCK_MATERIAL}/tests/${ARCTIC_GROUP}/${JCK_TESTCASE} -TestCaseID ${JCK_TEST}"
             else
-                TEST_CMDLINE="${TEST_JDK_HOME}/bin/java -Dmultitest.testcaseOrder=sorted -classpath :${JCK_MATERIAL}/classes: ${TEST_CLASS} -TestDirURL file:${JCK_MATERIAL}/tests/${ARCTIC_GROUP}/${JCK_TESTCASE} -TestCaseID ${JCK_TEST}"
+                TEST_CMDLINE="${TEST_JDK_HOME}/bin/java ${ARCTIC_TESTCASE_OPTIONS} -Dmultitest.testcaseOrder=sorted -classpath :${JCK_MATERIAL}/classes: ${TEST_CLASS} -TestDirURL file:${JCK_MATERIAL}/tests/${ARCTIC_GROUP}/${JCK_TESTCASE} -TestCaseID ${JCK_TEST}"
             fi
 
             # Certain tests require extra options
@@ -332,6 +426,9 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
               echo "Skipping: $ARCTIC_GROUP $ARCTIC_TESTCASE"
             else
               skipped=false
+              # Start Arctic player for this testcase
+              startArcticPlayer
+
               # Start TESTCASE...
               ${TEST_CMDLINE} &
               test_pid=$!
@@ -352,6 +449,7 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
                 echo "ERROR: Test class failed prior to playback."
                 FAILED_TESTS+=("${ARCTIC_GROUP}/${ARCTIC_TESTCASE}")
                 overallSuccess=false
+                stopArcticPlayer
               fi
             else
               # Testcase started, start Arctic playback...
@@ -368,6 +466,8 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
                   echo "Unable to start playback for testcase $ARCTIC_GROUP/$ARCTIC_TESTCASE, rc=$rc"
                   FAILED_TESTS+=("${ARCTIC_GROUP}/${ARCTIC_TESTCASE}")
                   overallSuccess=false
+                  kill $test_pid 2>/dev/null
+                  stopArcticPlayer
               else
                 sleep $SLEEP_TIME
 
@@ -401,6 +501,7 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
                 if ps -p $test_pid; then
                   echo "ERROR: Testcase process $test_pid is still running... terminating!"
                   kill -9 $test_pid
+                  sleep $SLEEP_TIME
                 fi
                 wait $test_pid
                 test_exit_status=$?
@@ -436,6 +537,10 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
 
                 # Clean processes before exit...
                 kill $test_pid 2>/dev/null
+                sleep $SLEEP_TIME
+
+                # Stop Arctic player
+                stopArcticPlayer
 
                 if [[ $success != true ]]; then
                     FAILED_TESTS+=("${ARCTIC_GROUP}/${ARCTIC_TESTCASE}")
@@ -452,9 +557,6 @@ for ARCTIC_GROUP in $ARCTIC_GROUPS; do
   fi
  done
 done
-
-echo "Terminating Arctic CLI..."
-${ARCTIC_JDK} -jar ${LIB_DIR}/arctic.jar -c terminate
 
 if [[ -n $twm_pid ]]; then
   kill $twm_pid 2>/dev/null
