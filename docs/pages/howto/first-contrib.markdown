@@ -30,7 +30,7 @@ An actual OpenJDK-compatible test suite that you want to contribute.
 4. Once you have prepared the build.xml and playlist.xml files, you can **test your integration** locally or with a [Grinder Job](https://ci.adoptium.net/view/Test_grinder/job/Grinder/) on Jenkins if you have been given access.
 
 <details>
-</summary>Instructions to run Grinders</summary>
+<summary>Instructions to run Grinders</summary>
 
 1. Go to https://ci.adoptium.net/view/Test_grinder/job/Grinder/
 2. Click the **"Build with Parameters" button** in the left panel (if there is no such option, make sure you are logged in, and have appropriate permissions set for your account).
