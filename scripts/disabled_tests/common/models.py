@@ -9,11 +9,13 @@ class Scheme(TypedDict):
     CUSTOM_TARGET: str
     PLATFORM: str
     ISSUE_TRACKER: str
+    EXCLUDE_FILE: str
 
 
 class SchemeWithStatus(Scheme):
     ISSUE_TRACKER_STATUS: str
-
+    ISSUE_TRACKED_FIXED_JDKS: str
+    _checked_issue_url: str
 
 @datacls.dataclass
 class JdkInfo:
