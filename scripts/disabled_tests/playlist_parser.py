@@ -239,6 +239,36 @@ def parse_all_files(playlist_files: Iterable[str]) -> List[Disable]:
     return all_disables
 
 
+def validate_all_files(playlist_files: Iterable[str], schema: lxml.etree.XMLSchema) -> int:
+    """Validate every file against `schema`, logging all errors as `path:line : message`.
+
+    Runs over all files, then calls sys.exit(1) once if any of them failed. Returns 0 if all passed.
+    """
+    n_failed = 0
+    for playlist_path in playlist_files:
+        LOG.debug(f"Validating {playlist_path!r}...")
+        try:
+            document = lxml.etree.parse(playlist_path)
+        except lxml.etree.XMLSyntaxError as e:
+            LOG.error(f'{playlist_path}:{e.lineno} : {e}')
+            n_failed += 1
+            continue
+        except OSError as e:
+            LOG.error(f'{playlist_path} : {e}')
+            n_failed += 1
+            continue
+
+        if not schema.validate(document):
+            for error in schema.error_log:
+                LOG.error(f'{playlist_path}:{error.line} : {error.message}')
+            n_failed += 1
+
+    if n_failed:
+        LOG.error(f'{n_failed} playlist file(s) failed XSD validation')
+        sys.exit(1)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate disabled test list JSON file from "
                                                  "playlist.xml files", allow_abbrev=False)
@@ -246,6 +276,8 @@ def main():
                         help='Output file, defaults to stdout')
     parser.add_argument('--verbose', '-v', action='count', default=0,
                         help="Enable info logging level, debug level if -vv")
+    parser.add_argument('--xsd', metavar='PATH', default=None,
+                        help="Validate every playlist file against this playlist.xsd before parsing")
     args = parser.parse_args()
 
     if args.verbose == 1:
@@ -253,8 +285,19 @@ def main():
     elif args.verbose == 2:
         LOG.setLevel(logging.DEBUG)
 
+    schema = None
+    if args.xsd:
+        try:
+            schema = lxml.etree.XMLSchema(lxml.etree.parse(args.xsd))
+        except (OSError, lxml.etree.XMLSyntaxError, lxml.etree.XMLSchemaParseError) as e:
+            LOG.error(f'Could not load XSD {args.xsd!r} : {e}')
+            sys.exit(1)
+
     LOG.debug("Taking file list from <stdin>")
     playlist_files = [line.rstrip() for line in sys.stdin.readlines()]  # remove the \n from each lines
+
+    if schema is not None:
+        validate_all_files(playlist_files, schema)
 
     all_exclusions = parse_all_files(playlist_files)
 

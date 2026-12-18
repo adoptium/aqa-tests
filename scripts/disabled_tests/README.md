@@ -58,6 +58,17 @@ python -m unittest tests/test_playlist_parser.py
 python -m pytest tests/test_playlist_parser.py
 ```
 
+#### XSD validation tests
+
+The tests that validate playlists against `playlist.xsd` look for it in `<repo>/TKG/resources/playlist.xsd` first,
+then in `$TKG_DIR/resources/playlist.xsd` (the `TKG_DIR` environment variable points at a TKG clone). If neither
+exists, those tests are skipped.
+
+```shell
+# in scripts/disabled_tests
+TKG_DIR=/path/to/TKG python -m unittest discover tests
+```
+
 ## `exclude_parser.py`
 
 Generate disabled test list JSON file from exclude/ProblemList*.txt files
@@ -100,14 +111,18 @@ python scripts/disabled_tests/exclude_parser.py -v > /dev/null
 
 Generate disabled test list JSON file from playlist.xml files
 
-This script does not rely on [the XSD format](https://github.com/adoptium/TKG/blob/master/resources/playlist.xsd)
+By default, this script does not rely on [the XSD format](https://github.com/adoptium/TKG/blob/master/resources/playlist.xsd)
 enforced on playlist files in the Adoptium repos. Instead, the parser looks for and fetches only the nodes that are
 required in the JSON output. (see defined XML tags in each dataclass for nodes which are considered essential)
+
+With `--xsd PATH`, every playlist file listed on stdin is first validated against the given `playlist.xsd`. All
+invalid files are reported as `path:line : message`, and the script then exits with code 1 without parsing anything.
+Without `--xsd`, the behavior is unchanged.
 
 ### Usage
 
 ```
-usage: playlist_parser.py [-h] [--outfile OUTFILE] [--verbose]
+usage: playlist_parser.py [-h] [--outfile OUTFILE] [--verbose] [--xsd PATH]
 
 Generate disabled test list JSON file from playlist.xml files
 
@@ -116,6 +131,13 @@ optional arguments:
   --outfile OUTFILE, -o OUTFILE
                         Output file, defaults to stdout
   --verbose, -v         Enable info logging level, debug level if -vv
+  --xsd PATH            Validate every playlist file against this playlist.xsd before parsing
+```
+
+#### Validate playlist.xml files against the XSD before parsing
+```shell
+find . -name "playlist.xml" -not -path "*/scripts/*" |
+python scripts/disabled_tests/playlist_parser.py --xsd TKG/resources/playlist.xsd > playlist_problem_list.json
 ```
 
 #### Query playlist.xml files excluding scripts directory and output to file

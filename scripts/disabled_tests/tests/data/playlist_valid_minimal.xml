@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<playlist>
+    <test>
+        <testCaseName>MinimalValidTest</testCaseName>
+        <disables>
+            <disable>
+                <comment>https://github.com/adoptium/aqa-tests/issues/1</comment>
+                <version>11</version>
+            </disable>
+        </disables>
+        <command>$(JAVA_COMMAND) -version; $(TEST_STATUS)</command>
+    </test>
+</playlist>

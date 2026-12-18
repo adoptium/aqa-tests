@@ -26,6 +26,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Checkout TKG repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 'adoptium/TKG.git'
+          ref: 'master'
+          path: 'TKG'
+          sparse-checkout: resources
+
       - name: install reqs
         run: |
           pip install -r scripts/disabled_tests/requirements.txt
@@ -35,7 +43,7 @@ jobs:
             find openjdk/excludes -name '*ProblemList*.txt' > exclude_files.txt
             # This line ignores exclude files for jdk versions other than LTS and JDK26+
             sed -i '/openjdk\(8\|11\|17\|21\|25\|\(2[6-9]\|[3-9][0-9]\|[1-9][0-9][0-9]\)\|valhalla\)\(\-\|\.\)/!d' exclude_files.txt
-            find . -name "playlist.xml" -not -path "*/scripts/*" > playlist_files.txt
+            find . -name "playlist.xml" -not -path "*/scripts/*" -not -path "./TKG/*" > playlist_files.txt
 
       - name: Run exclude_parser.py on ProblemList files
         run: |
@@ -43,7 +51,7 @@ jobs:
 
       - name: Run playlist_parser.py on Playlist files
         run: |
-            cat playlist_files.txt | python3 scripts/disabled_tests/playlist_parser.py -v > playlist.json
+            cat playlist_files.txt | python3 scripts/disabled_tests/playlist_parser.py -v --xsd TKG/resources/playlist.xsd > playlist.json
 
       - name: Run issue_status.py on both ProblemList and Playlist files # Using the --minimal option, so it will only validate issue urls. Nothing more.
         run: |
