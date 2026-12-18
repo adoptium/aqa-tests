@@ -24,7 +24,19 @@ def testBuild() {
 			def owner = tokens[0];
 			def branch = tokens[1];
 			sh "curl -OsL https://raw.githubusercontent.com/${owner}/TKG/${branch}/scripts/getDependencies.pl"
-			sh "perl ./getDependencies.pl -path . -task default -curlOpts '-L'"
+			def getDependenciesCmd = "perl ./getDependencies.pl -path . -task default -curlOpts '-L'"
+			// ci.adoptium.net artifact paths require authentication. If the CI_ADOPTIUM_CREDENTIAL parameter
+			// (a username/password credential ID) is set, use it, otherwise download without authentication.
+			if (params.CI_ADOPTIUM_CREDENTIAL) {
+				// USERNAME and PASSWORD reference within a withCredentials block will not be visible within job output
+				withCredentials([usernamePassword(credentialsId: "${params.CI_ADOPTIUM_CREDENTIAL}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+					withEnv(['USE_CREDENTIAL_FOR_TEST_DEPENDENCY=true', 'TEST_DEPENDENCY_URL=https://ci.adoptium.net/']) {
+						sh getDependenciesCmd
+					}
+				}
+			} else {
+				sh getDependenciesCmd
+			}
 			archiveArtifacts '**/*.jar, **/*.zip, **/*.txt, **/*.gz'
 		} finally {
 			cleanWs()
