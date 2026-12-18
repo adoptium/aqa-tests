@@ -26,7 +26,7 @@ An actual OpenJDK-compatible test suite that you want to contribute.
     - The second file type is **playlist.xml**. These define the execution of the test suite, as well as the platforms it will be run on. As with the build.xml files, it is advisable to consult existing playlists for examples. Another useful resource is the [playlist.xsd](https://github.com/adoptium/TKG/blob/master/resources/playlist.xsd) file, which tells you about the different playlist.xml elements.
         - Note: Commands used to run the test suite should be placed within a `<command>` element inside each `<test>` target definition in the playlist.xml file. All command elements ***must*** be followed by a **$(TEST_STATUS)** statement. This ensures that the test result is reported correctly.
 
-4. Once you have prepared the build.xml and playlist.xml files, you can **test your integration** locally or with a [Grinder Job](https://ci.adoptium.net/job/Grinder/) on Jenkins if you have been given access.
+4. Once you have prepared the build.xml and playlist.xml files, you can **test your integration** locally or with a [Grinder Job](https://ci.adoptium.net/job/Grinder/) on Jenkins (committers only).
     - How to run tests locally: see [this helpful local execution guide](https://github.com/adoptium/aqa-tests/blob/master/docs/pages/userGuide.md#local-testing-via-make-targets-on-the-commandline)
     - How to run a grinder:
         - Go to https://ci.adoptium.net/job/Grinder/
@@ -50,4 +50,4 @@ An actual OpenJDK-compatible test suite that you want to contribute.
 5. The final step is creating a ***pull request*** for your hard work into the adoptium/aqa-tests "master" branch.
   Don't forget to ***link the original issue*** and a ***passing grinder run*** as well.
 
-***Happy Hacking! :-)***
+***Have fun! :-)***
