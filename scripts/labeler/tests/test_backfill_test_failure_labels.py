@@ -195,6 +195,14 @@ class TestSanitizeBody(TestCase):
         self.assertEqual('**Failing Test Info**\nJenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_linux',
                          backfill.sanitize_body(body))
 
+    def test_crlf_line_endings_close_the_fence(self):
+        # GitHub issue bodies often use CRLF. The closing fence must still match, otherwise the fence looks
+        # unclosed and the job name line after it is lost.
+        body = ('**Failing Test Info**\r\n```\r\nJenkins Test Job Name: x windows\r\n```\r\n'
+                'Jenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_linux\r\n')
+        self.assertEqual('**Failing Test Info**\nJenkins Test Job Name: Test_openjdk8_hs_extended.openjdk_x86-64_linux',
+                         backfill.sanitize_body(body))
+
     def test_unclosed_fence_runs_to_the_end_of_the_body(self):
         body = '**Failing Test Info**\n```\nJenkins Test Job Name: x windows\nmore log output\n'
         self.assertEqual('**Failing Test Info**', backfill.sanitize_body(body))

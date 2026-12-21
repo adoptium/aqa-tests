@@ -134,10 +134,21 @@ Your `gh` account needs permission to edit issues in the repository. The script 
 
 ## Running the tests
 
-The tests need Python 3.14 (as in the workflow), PyYAML and pytest:
+The tests need Python 3.14 (as in the workflow) and PyYAML. They use the standard library `unittest`, so nothing else is required:
 
 ```bash
-pip install -r scripts/labeler/requirements.txt pytest
+pip install --require-hashes -r scripts/labeler/requirements.txt
+python -m unittest discover -s scripts/labeler/tests -t scripts/labeler
+```
+
+To run one test file, pass its module name, for example `python -m unittest tests.test_labeler_regex` from `scripts/labeler`.
+
+#### (Optional) run with `pytest` for better error reporting
+
+`pytest` is not in `requirements.txt`, because the workflow does not need it and the hashes in that file make `pip` reject any unpinned package in the same command. Install it separately:
+
+```bash
+pip install pytest
 python -m pytest scripts/labeler -q
 ```
 

@@ -43,4 +43,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python scripts/labeler/backfill_test_failure_labels.py --event "$GITHUB_EVENT_PATH"
+          python scripts/labeler/backfill_test_failure_labels.py --event "$GITHUB_EVENT_PATH" --repo "$GITHUB_REPOSITORY"

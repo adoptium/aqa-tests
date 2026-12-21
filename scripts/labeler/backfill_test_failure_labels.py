@@ -38,7 +38,7 @@ GH_TIMEOUT_SECONDS = 120
 # Marker that identifies a report created from the "Failing test report" template.
 TEMPLATE_MARKER = re.compile(r'\*\*Failing Test Info\*\*')
 JOB_NAME_PREFIX = 'Jenkins Test Job Name:'
-CODE_BLOCK = re.compile(r'^[ \t]*((`|~)\2{2,})[^\n]*\n.*?(?:^[ \t]*\1\2*[ \t]*$|\Z)', re.MULTILINE | re.DOTALL)
+CODE_BLOCK = re.compile(r'^[ \t]*((`|~)\2{2,})[^\n]*\n.*?(?:^[ \t]*\1\2*[ \t]*\r?$|\Z)', re.MULTILINE | re.DOTALL)
 NON_FAILURE_LABELS = ('enhancement', 'epic', 'release triage', 'discussion', 'docs', 'question')
 
 

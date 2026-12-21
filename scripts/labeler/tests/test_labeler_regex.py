@@ -161,6 +161,13 @@ class TestFreeFormReports(ConfigTestCase):
             with self.subTest(title=title):
                 self.assertIn('testFailure', self.labels(title))
 
+    def test_jenkins_rerun_job_suffix_is_not_excluded(self):
+        # The "rerun" exclusion is for titles about rerunning jobs, not for Jenkins `..._rerun` job names.
+        title = 'UseCustomSocketFactory.java FAILED in Test_openjdk11_hs_extended.openjdk_arm_linux_rerun'
+        found = self.labels(title)
+        self.assertIn('testFailure', found)
+        self.assertIn('linux', found)
+
     def test_excluded_platform_is_not_labeled(self):
         found = self.labels('Foo.java failed on jdk16 all platforms except windows')
         self.assertEqual({'testFailure'}, set(found))
