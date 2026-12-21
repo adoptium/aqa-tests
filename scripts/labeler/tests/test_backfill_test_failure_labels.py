@@ -290,12 +290,12 @@ class TestEventMode(TestCase):
             }
         }
         event_file = self.write_event(payload)
-        
+
         calls = []
         with patch.object(backfill, 'run_gh', side_effect=calls.append):
             with redirect_stdout(io.StringIO()):
                 code = backfill.main(['--event', event_file, '--config', self.config_path])
-        
+
         self.assertEqual(0, code)
         self.assertEqual([], calls)
 
@@ -305,11 +305,11 @@ class TestEventMode(TestCase):
             "workflow_run": {}
         }
         event_file = self.write_event(payload)
-        
+
         calls = []
         with patch.object(backfill, 'run_gh', side_effect=calls.append):
             code = backfill.main(['--event', event_file, '--config', self.config_path])
-        
+
         self.assertEqual(0, code)
         self.assertEqual([], calls)
 
