@@ -381,12 +381,16 @@
 			</and>
 		</condition>
 		<echo message="Headless platform: deleting JCK*-unzipped folders under ${jck_root_parent_dir} other than ${jck_root_used_name}" if:set="delete_other_jck_material"/>
-		<delete includeEmptyDirs="true" failonerror="true" if:set="delete_other_jck_material">
-			<fileset dir="${jck_root_parent_dir}" defaultexcludes="no" followsymlinks="false">
-				<include name="JCK*-unzipped/**"/>
-				<exclude name="${jck_root_used_name}/**"/>
-			</fileset>
-		</delete>
+		<exec executable="/bin/sh" failonerror="true" if:set="delete_other_jck_material">
+			<arg value="-c"/>
+			<arg value="for dir in &quot;$1&quot;/JCK*-unzipped; do
+				[ -d &quot;$dir&quot; ] &amp;&amp; [ ! -L &quot;$dir&quot; ] &amp;&amp; [ &quot;$dir&quot; != &quot;$1/$2&quot; ] || continue;
+				rm -rf &quot;$dir&quot; || exit $?;
+			done"/>
+			<arg value="jck-cleanup"/>
+			<arg value="${jck_root_parent_dir}"/>
+			<arg value="${jck_root_used_name}"/>
+		</exec>
 
 		<!-- Determine JCK_VERSION_USED: use env if set, otherwise derive from JDK_VERSION -->
 		<set-property name="JCK_VERSION_ISSET" if-property-isset="env.JCK_VERSION"/>
