@@ -24,7 +24,25 @@ def testBuild() {
 			def owner = tokens[0];
 			def branch = tokens[1];
 			sh "curl -OsL https://raw.githubusercontent.com/${owner}/TKG/${branch}/scripts/getDependencies.pl"
-			sh "perl ./getDependencies.pl -path . -task default -curlOpts '-L'"
+			def getDependenciesCmd = "perl ./getDependencies.pl -path . -task default -curlOpts '-L'"
+			// ci.adoptium.net artifact paths require authentication. If the CI_ADOPTIUM_CREDENTIAL parameter
+			// (a username/password credential ID) is set, use it, otherwise download without authentication.
+			if (params.TEST_DEPENDENCY_CREDENTIAL_ID) {
+				// USERNAME and PASSWORD reference within a withCredentials block will not be visible within job output
+				withCredentials([usernamePassword(credentialsId: "${params.TEST_DEPENDENCY_CREDENTIAL_ID}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+					// TKG sends the credentials only to the host of TEST_DEPENDENCY_URL, so it is set to ci.adoptium.net.
+					// Known limitation: TKG also uses TEST_DEPENDENCY_URL as its download mirror, so each dependency first
+					// tries an invalid mirror path (e.g. https://ci.adoptium.net//jtreg_7_4_1.tar.gz), logs a SHA mismatch
+					// warning, and then falls back to the original URL, which downloads with authentication and passes.
+					// This is intentionally not handled here: avoiding it needs a separate authentication-host setting in
+					// TKG, which is out of scope. The extra request is harmless and the job result is not affected.
+					withEnv(['USE_CREDENTIAL_FOR_TEST_DEPENDENCY=true', 'TEST_DEPENDENCY_URL=https://ci.adoptium.net/']) {
+						sh getDependenciesCmd
+					}
+				}
+			} else {
+				sh getDependenciesCmd
+			}
 			archiveArtifacts '**/*.jar, **/*.zip, **/*.txt, **/*.gz'
 		} finally {
 			cleanWs()
