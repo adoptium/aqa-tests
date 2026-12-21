@@ -13,19 +13,27 @@
 # Adds labels (testFailure, OS, architecture, test suite type) to issues
 # using a custom Python script that reuses the robust backfill classification logic.
 # Evaluates .github/labeler.yml regex rules in a secure gated workflow.
+# Runs when an issue is opened, reopened or its title or body is edited.
 name: Labeler
 
 on:
   issues:
-    types: [opened, reopened]
+    types: [opened, reopened, edited]
 
 permissions:
   contents: read
   issues: write
 
+# Runs for one issue take turns. A run in progress is never cancelled; a newer
+# waiting run replaces an older waiting one and reads the latest issue text.
+concurrency:
+  group: labeler-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
   labeler:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Set up Python 3.14
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
