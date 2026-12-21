@@ -618,7 +618,7 @@ def generateJobsWithConfig(jobJdkVersion, jobTestFlag, jobPlatforms, jobTargets,
             childParams << string(name: "ADOPTOPENJDK_BRANCH", value: params.ADOPTOPENJDK_BRANCH ?: "master")
             // Credential IDs — only present on some Jenkins instances; pass through only when non-empty
             ["DOCKER_REGISTRY_URL_CREDENTIAL_ID", "BASE_DOCKER_REGISTRY_CREDENTIAL_ID",
-             "SSH_AGENT_CREDENTIAL", "USER_CREDENTIALS_ID", "CUSTOMIZED_SDK_URL_CREDENTIAL_ID", "DOCKER_REGISTRY_URL", "TRSS_URL"].each { credKey ->
+             "SSH_AGENT_CREDENTIAL", "USER_CREDENTIALS_ID", "CUSTOMIZED_SDK_URL_CREDENTIAL_ID", "TEST_DEPENDENCY_CREDENTIAL_ID", "DOCKER_REGISTRY_URL", "TRSS_URL"].each { credKey ->
                 if (params[credKey]) childParams << string(name: credKey, value: params[credKey])
             }
 
