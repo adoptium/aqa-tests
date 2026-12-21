@@ -248,6 +248,20 @@ class TestEventMode(TestCase):
             json.dump(data, f)
         return event_path
 
+    def run_event(self, payload, repo_labels=('testFailure', 'windows', 'linux')):
+        """Run main() on an event payload with gh mocked. Return the exit code and the gh calls made."""
+        calls = []
+        def mock_run_gh(args):
+            calls.append(args)
+            if args[:2] == ['label', 'list']:
+                return json.dumps([{"name": name} for name in repo_labels])
+            return ""
+
+        with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
+            with redirect_stdout(io.StringIO()), patch('sys.stderr', new=io.StringIO()):
+                code = backfill.main(['--event', self.write_event(payload), '--config', self.config_path])
+        return code, calls
+
     def test_opened_payload_with_template_gets_labels(self):
         payload = {
             "action": "opened",
@@ -259,19 +273,8 @@ class TestEventMode(TestCase):
                 "html_url": "https://github.com/o/r/issues/42"
             }
         }
-        event_file = self.write_event(payload)
-        
-        calls = []
-        def mock_run_gh(args):
-            calls.append(args)
-            if args[:2] == ['label', 'list']:
-                return json.dumps([{"name": "testFailure"}, {"name": "windows"}, {"name": "linux"}])
-            return ""
+        code, calls = self.run_event(payload)
 
-        with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
-            with redirect_stdout(io.StringIO()):
-                code = backfill.main(['--event', event_file, '--config', self.config_path])
-        
         self.assertEqual(0, code)
         self.assertIn(['issue', 'edit', '42', '--repo', 'adoptium/aqa-tests', '--add-label', 'testFailure,windows,linux'], calls)
 
@@ -321,22 +324,29 @@ class TestEventMode(TestCase):
                 "html_url": "https://github.com/o/r/issues/44"
             }
         }
-        event_file = self.write_event(payload)
-        
-        calls = []
-        def mock_run_gh(args):
-            calls.append(args)
-            if args[:2] == ['label', 'list']:
-                return json.dumps([{"name": "testFailure"}, {"name": "windows"}, {"name": "linux"}])
-            return ""
+        code, calls = self.run_event(payload)
 
-        with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
-            with redirect_stdout(io.StringIO()):
-                code = backfill.main(['--event', event_file, '--config', self.config_path])
-        
         self.assertEqual(0, code)
         # Should only add windows and linux since testFailure already exists
         self.assertIn(['issue', 'edit', '44', '--repo', 'adoptium/aqa-tests', '--add-label', 'windows,linux'], calls)
+
+    def test_edited_event_adds_only_new_context_label(self):
+        payload = {
+            "action": "edited",
+            "issue": {
+                "number": 48,
+                "title": "Foo.java FAILED on Windows",
+                "body": "**Failing Test Info**\nTest Name: Foo",
+                "labels": [{"name": "testFailure"}],
+                "html_url": "https://github.com/o/r/issues/48"
+            }
+        }
+        code, calls = self.run_event(payload)
+
+        self.assertEqual(0, code)
+        # The issue already has testFailure, so only the newly matching platform label is added
+        edits = [c for c in calls if c[:2] == ['issue', 'edit']]
+        self.assertEqual([['issue', 'edit', '48', '--repo', 'adoptium/aqa-tests', '--add-label', 'windows']], edits)
 
     def test_label_missing_from_repo_is_skipped(self):
         payload = {
@@ -349,19 +359,8 @@ class TestEventMode(TestCase):
                 "html_url": "https://github.com/o/r/issues/45"
             }
         }
-        event_file = self.write_event(payload)
-        
-        calls = []
-        def mock_run_gh(args):
-            calls.append(args)
-            if args[:2] == ['label', 'list']:
-                return json.dumps([{"name": "testFailure"}, {"name": "linux"}]) # windows missing
-            return ""
+        code, calls = self.run_event(payload, repo_labels=('testFailure', 'linux'))  # windows missing
 
-        with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
-            with redirect_stdout(io.StringIO()), patch('sys.stderr', new=io.StringIO()):
-                code = backfill.main(['--event', event_file, '--config', self.config_path])
-        
         self.assertEqual(0, code)
         # Should only add testFailure and linux
         self.assertIn(['issue', 'edit', '45', '--repo', 'adoptium/aqa-tests', '--add-label', 'testFailure,linux'], calls)

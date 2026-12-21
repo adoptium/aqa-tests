@@ -120,11 +120,11 @@ def classify(rules, issue):
         'add': [label for label in proposed if label not in current],
         'evidence': hits,
         'structured': structured,
-        'confidence': confidence(title, structured, current),
+        'confidence': confidence(structured, current),
     }
 
 
-def confidence(title, structured, current):
+def confidence(structured, current):
     """
     Heuristic first pass (High / Medium / Low). The qualitative review in the verification report can
     override it with --reviews.
