@@ -27,9 +27,9 @@ def testBuild() {
 			def getDependenciesCmd = "perl ./getDependencies.pl -path . -task default -curlOpts '-L'"
 			// ci.adoptium.net artifact paths require authentication. If the CI_ADOPTIUM_CREDENTIAL parameter
 			// (a username/password credential ID) is set, use it, otherwise download without authentication.
-			if (params.CI_ADOPTIUM_CREDENTIAL) {
+			if (params.TEST_DEPENDENCY_CREDENTIAL_ID) {
 				// USERNAME and PASSWORD reference within a withCredentials block will not be visible within job output
-				withCredentials([usernamePassword(credentialsId: "${params.CI_ADOPTIUM_CREDENTIAL}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+				withCredentials([usernamePassword(credentialsId: "${params.TEST_DEPENDENCY_CREDENTIAL_ID}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
 					// TKG sends the credentials only to the host of TEST_DEPENDENCY_URL, so it is set to ci.adoptium.net.
 					// Known limitation: TKG also uses TEST_DEPENDENCY_URL as its download mirror, so each dependency first
 					// tries an invalid mirror path (e.g. https://ci.adoptium.net//jtreg_7_4_1.tar.gz), logs a SHA mismatch
