@@ -30,9 +30,13 @@ def testBuild() {
 			if (params.CI_ADOPTIUM_CREDENTIAL) {
 				// USERNAME and PASSWORD reference within a withCredentials block will not be visible within job output
 				withCredentials([usernamePassword(credentialsId: "${params.CI_ADOPTIUM_CREDENTIAL}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
-					// TKG sends the credentials to the host of TEST_DEPENDENCY_URL. This job produces the
-					// test.getDependency artifacts, so use dependency_pipeline (same host) rather than this job itself.
-					withEnv(['USE_CREDENTIAL_FOR_TEST_DEPENDENCY=true', 'TEST_DEPENDENCY_URL=https://ci.adoptium.net/view/Dependencies/job/dependency_pipeline/lastSuccessfulBuild/artifact/']) {
+					// TKG sends the credentials only to the host of TEST_DEPENDENCY_URL, so it is set to ci.adoptium.net.
+					// Known limitation: TKG also uses TEST_DEPENDENCY_URL as its download mirror, so each dependency first
+					// tries an invalid mirror path (e.g. https://ci.adoptium.net//jtreg_7_4_1.tar.gz), logs a SHA mismatch
+					// warning, and then falls back to the original URL, which downloads with authentication and passes.
+					// This is intentionally not handled here: avoiding it needs a separate authentication-host setting in
+					// TKG, which is out of scope. The extra request is harmless and the job result is not affected.
+					withEnv(['USE_CREDENTIAL_FOR_TEST_DEPENDENCY=true', 'TEST_DEPENDENCY_URL=https://ci.adoptium.net/']) {
 						sh getDependenciesCmd
 					}
 				}
