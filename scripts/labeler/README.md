@@ -18,7 +18,7 @@ Adds the `testFailure` label, plus matching operating system, architecture and t
 | File | Purpose |
 | :--- | :--- |
 | [`.github/labeler.yml`](../../.github/labeler.yml) | The regex rules that decide which labels an issue gets. |
-| [`.github/workflows/labeler.yml`](../../.github/workflows/labeler.yml) | Labels each new issue automatically. |
+| [`.github/workflows/labeler.yml`](../../.github/workflows/labeler.yml) | Labels issues automatically when they are opened, reopened or edited. |
 | [`.github/ISSUE_TEMPLATE/bug_report.md`](../../.github/ISSUE_TEMPLATE/bug_report.md) | The "Failing test report" template, which defaults to `labels: 'testFailure'`. |
 | [`backfill_test_failure_labels.py`](backfill_test_failure_labels.py) | Command line tool used by the workflow, and used by hand to preview rule changes and label existing issues. |
 | [`labeler_config.py`](labeler_config.py) | Loads `.github/labeler.yml` and evaluates its rules. |
@@ -26,15 +26,15 @@ Adds the `testFailure` label, plus matching operating system, architecture and t
 
 ## How new issues are labeled
 
-The [Labeler workflow](../../.github/workflows/labeler.yml) runs when an issue is **opened** or **reopened**, and on no other event. It runs:
+The [Labeler workflow](../../.github/workflows/labeler.yml) runs when an issue is **opened**, **reopened** or **edited**, and on no other event. It runs:
 
 ```bash
-python scripts/labeler/backfill_test_failure_labels.py --event "$GITHUB_EVENT_PATH"
+python scripts/labeler/backfill_test_failure_labels.py --event "$GITHUB_EVENT_PATH" --repo "$GITHUB_REPOSITORY"
 ```
 
 The script reads the issue from the event payload and evaluates the rules. Nothing happens unless the issue is classified as `testFailure`. For a failing test report, it adds `testFailure` and every context label that matches. An issue that already carries `enhancement`, `epic`, `release triage`, `discussion`, `docs` or `question` is skipped and gets no labels.
 
-- **Labels are only added, never removed.** Labels set by a person are never touched, and running the labeler again on the same issue changes nothing.
+- **Labels are only added, never removed.** The labeler never removes a label, and running it again on an unchanged issue adds nothing.
 - A proposed label that does not exist in the repository is skipped with a message, so renaming or deleting a label does not break the workflow.
 - Issues created from the "Failing test report" template already have `testFailure` from the template. The workflow adds the context labels, and also covers issues that were written by hand.
 - The workflow needs `issues: write` permission and passes `GITHUB_TOKEN` to the [GitHub CLI](https://cli.github.com/) as `GH_TOKEN`. `gh` is the only external command the script runs.
@@ -134,7 +134,7 @@ Your `gh` account needs permission to edit issues in the repository. The script 
 
 ## Running the tests
 
-The tests need Python 3.14 (as in the workflow) and PyYAML. They use the standard library `unittest`, so nothing else is required:
+The tests need at least Python 3.14 (the workflow uses 3.14) and PyYAML. They use the standard library `unittest`, so nothing else is required:
 
 ```bash
 pip install --require-hashes -r scripts/labeler/requirements.txt
@@ -156,6 +156,7 @@ When you change `.github/labeler.yml`, add or update a case in `tests/test_label
 
 ## Troubleshooting
 
-- **The workflow ran but added nothing.** The issue was not classified as `testFailure`, it already had every label that matched, or it carries a non-failure label such as `enhancement` or `epic` and was skipped. Run `--detail --only <number>` to see which rules matched. The title and the first `Jenkins Test Job Name:` line outside a code block are the only text that adds context labels.
+- **The workflow ran but added nothing.** The issue was not classified as `testFailure`, it already had every label that matched, or it carries a non-failure label such as `enhancement` or `epic` and was skipped. After an edit, the new title or body may simply not match anything new. Run `--detail --only <number>` to see which rules matched. The title and the first `Jenkins Test Job Name:` line outside a code block are the only text that adds context labels.
+- **A label I removed came back.** The next edit or reopen of the issue runs the rules again, and the label is added again if they still match. Add a non-failure label such as `enhancement` to stop this, or edit the text so the rules no longer match.
 - **`gh` errors in the workflow log.** The script exits with status 1 if `gh issue edit` fails for the issue. If `gh label list` fails, for example because of a network problem or missing permissions, the script stops with a Python traceback instead of a short message.
 - **A configuration error mentioning JavaScript.** A pattern uses syntax that Python and JavaScript do not share. See [Writing patterns](#writing-patterns).
