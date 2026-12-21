@@ -70,6 +70,7 @@ Specify where to pick up JDK from and provide extra details if taking from upstr
 | `JDK_IMPL`                          | Required. Different JVM implementations (`hotspot`, `openj9`, `sap`, `ibm`).                              |
 | `CUSTOMIZED_SDK_URL`                | Optional. Required when `SDK_RESOURCE=customized`. URL to a JDK binary for testing.                       |
 | `CUSTOMIZED_SDK_URL_CREDENTIAL_ID`  | Optional. Used to access the binary when `CUSTOMIZED_SDK_URL` is provided.                                |
+| `TEST_DEPENDENCY_CREDENTIAL_ID`    | Optional. Used when test dependencies require authentication.                                               |
 | `TEST_IMAGES_REQUIRED`              | Optional. Picks up test images from the same location as `SDK_RESOURCE` if available.                      |
 | `UPSTREAM_JOB_NAME`                 | Optional. Required when `SDK_RESOURCE=upstream`.                                                          |
 | `UPSTREAM_JOB_NUMBER`               | Optional. Used in tandem with `UPSTREAM_JOB_NAME`.                                                        |
