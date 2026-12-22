@@ -32,7 +32,7 @@ The [Labeler workflow](../../.github/workflows/labeler.yml) runs when an issue i
 python scripts/labeler/backfill_test_failure_labels.py --event "$GITHUB_EVENT_PATH" --repo "$GITHUB_REPOSITORY"
 ```
 
-The script reads the issue from the event payload and evaluates the rules. Nothing happens unless the issue is classified as `testFailure`. For a failing test report, it adds `testFailure` and every context label that matches. An issue that already carries `enhancement`, `epic`, `release triage`, `discussion`, `docs` or `question` is skipped and gets no labels.
+The script reads the issue from the event payload and evaluates the rules. Nothing happens unless the issue is classified as `testFailure`. For a failing test report, it adds `testFailure` and every context label that matches. An issue that already carries `enhancement`, `epic`, `release triage`, `discussion` or `docs` is skipped and gets no labels.
 
 - **Labels are only added, never removed.** The labeler never removes a label, and running it again on an unchanged issue adds nothing.
 - A proposed label that does not exist in the repository is skipped with a message, so renaming or deleting a label does not break the workflow.
@@ -101,7 +101,7 @@ python scripts/labeler/backfill_test_failure_labels.py --report review.md
 ```
 
 - A *candidate* is an open issue that the rules classify as `testFailure`.
-- Each candidate gets a confidence value: **High** for template reports, **Medium** for free-form reports, and **Low** when the issue already carries `enhancement`, `epic`, `release triage`, `discussion`, `docs` or `question`. `--apply` and `--event` skip these Low candidates.
+- Each candidate gets a confidence value: **High** for template reports, **Medium** for free-form reports, and **Low** when the issue already carries `enhancement`, `epic`, `release triage`, `discussion` or `docs`. `--apply` and `--event` skip these Low candidates.
 - `--summary` also lists any proposed label that does not exist in the repository.
 - `--report` only writes Markdown. The "Dry-run summary (no changes made)" heading in the report is fixed text. Pass `--reviews FILE` with `{"<issue number>": {"confidence": "...", "note": "..."}}` to replace the confidence value and add a review note per issue.
 

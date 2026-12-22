@@ -39,7 +39,7 @@ GH_TIMEOUT_SECONDS = 120
 TEMPLATE_MARKER = re.compile(r'\*\*Failing Test Info\*\*')
 JOB_NAME_PREFIX = 'Jenkins Test Job Name:'
 CODE_BLOCK = re.compile(r'^[ \t]*((`|~)\2{2,})[^\n]*\n.*?(?:^[ \t]*\1\2*[ \t]*\r?$|\Z)', re.MULTILINE | re.DOTALL)
-NON_FAILURE_LABELS = ('enhancement', 'epic', 'release triage', 'discussion', 'docs', 'question')
+NON_FAILURE_LABELS = ('enhancement', 'epic', 'release triage', 'discussion', 'docs')
 
 
 class GhError(RuntimeError):

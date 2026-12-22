@@ -8,15 +8,15 @@ TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', '..', '..', '.gith
 
 # Snapshot of the labels that exist in adoptium/aqa-tests (`gh label list -R adoptium/aqa-tests`).
 REPO_LABELS = {
-    'bug', 'duplicate', 'enhancement', 'help wanted', 'invalid', 'question', 'wontfix', 'docs', 'windows',
-    'permissions', 'linux', 'missing file(s)', 'SIGSEGV', 'mac', 'good first issue', 'java8', 'java9',
-    'java10', 'discussion', 'Reported/Fixed Upstream', 'arch:s390x', 'arch:x86-64', 'arch:ppc64le',
-    'type:external', 'type:jck', 'type:openjdk', 'type:perf', 'type:system', 'type:functional', 'aix',
-    'TSC-Agenda', 'JBS', 'test excluded', 'AQA', 'release triage', 'AQAvit Meeting', 'triage required',
-    'exclude:permanent', 'failure:intermittent', 'exclude:temporary', 'canosp_w21', 'epic', 'Waiting on OP',
-    'canosp_f21', 'solaris-sparc', 'alpine', 'canosp', 'java18', 'arch:armv7l', 'openforce', 'dependencies',
-    'github_actions', 'gsoc', 'soc_24', "won't fix(upsteam)", 'soc_25', 'gsoc_25', 'python', 'JDK17',
-    'JDK21', 'JDK8', 'JDK11', 'JDK25', 'JDK26', 'JDK27', 'testFailure',
+    'bug', 'duplicate', 'enhancement', 'help wanted', 'invalid', 'wontfix', 'docs', 'windows', 'linux',
+    'SIGSEGV', 'mac', 'good first issue', 'java8', 'java10', 'discussion', 'Reported/Fixed Upstream',
+    'arch:s390x', 'arch:x86-64', 'arch:ppc64le', 'type:external', 'type:jck', 'type:openjdk', 'type:perf',
+    'type:system', 'type:functional', 'aix', 'TSC-Agenda', 'JBS', 'test excluded', 'AQA', 'release triage',
+    'AQAvit Meeting', 'triage required', 'exclude:permanent', 'failure:intermittent', 'exclude:temporary',
+    'canosp_w21', 'epic', 'Waiting on OP', 'canosp_f21', 'solaris-sparc', 'alpine', 'canosp', 'java18',
+    'arch:armv7l', 'dependencies', 'github_actions', 'gsoc', 'soc_24', "won't fix(upsteam)", 'soc_25',
+    'gsoc_25', 'python', 'JDK17', 'JDK21', 'JDK8', 'JDK11', 'JDK25', 'JDK26', 'JDK27', 'testFailure',
+    'agentic-workflows',
 }
 
 TEMPLATE_BODY = (
