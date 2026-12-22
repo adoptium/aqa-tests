@@ -32,7 +32,7 @@ The [Labeler workflow](../../.github/workflows/labeler.yml) runs when an issue i
 python scripts/labeler/backfill_test_failure_labels.py --event "$GITHUB_EVENT_PATH" --repo "$GITHUB_REPOSITORY"
 ```
 
-The script reads the issue from the event payload and evaluates the rules. Nothing happens unless the issue is classified as `testFailure`. For a failing test report, it adds `testFailure` and every context label that matches. An issue that already carries `enhancement`, `epic`, `release triage`, `discussion` or `docs` is skipped and gets no labels.
+The script takes only the issue number from the event payload, fetches the issue as it is now with `gh issue view`, and evaluates the rules on that. A run that waited behind another run for the same issue therefore sees the latest title, body and labels, including a non-failure label added in the meantime. Nothing happens unless the issue is classified as `testFailure`. For a failing test report, it adds `testFailure` and every context label that matches. An issue that already carries `enhancement`, `epic`, `release triage`, `discussion` or `docs` is skipped and gets no labels.
 
 - **Labels are only added, never removed.** The labeler never removes a label, and running it again on an unchanged issue adds nothing.
 - A proposed label that does not exist in the repository is skipped with a message, so renaming or deleting a label does not break the workflow.
@@ -158,5 +158,5 @@ When you change `.github/labeler.yml`, add or update a case in `tests/test_label
 
 - **The workflow ran but added nothing.** The issue was not classified as `testFailure`, it already had every label that matched, or it carries a non-failure label such as `enhancement` or `epic` and was skipped. After an edit, the new title or body may simply not match anything new. Run `--detail --only <number>` to see which rules matched. The title and the first `Jenkins Test Job Name:` line outside a code block are the only text that adds context labels.
 - **A label I removed came back.** The next edit or reopen of the issue runs the rules again, and the label is added again if they still match. Add a non-failure label such as `enhancement` to stop this, or edit the text so the rules no longer match.
-- **`gh` errors in the workflow log.** The script exits with status 1 if `gh issue edit` fails for the issue. If `gh label list` fails, for example because of a network problem or missing permissions, the script stops with a Python traceback instead of a short message.
+- **`gh` errors in the workflow log.** The script exits with status 1 if `gh issue edit` fails for the issue. If `gh issue view` or `gh label list` fails, for example because of a network problem or missing permissions, the script stops with a Python traceback instead of a short message.
 - **A configuration error mentioning JavaScript.** A pattern uses syntax that Python and JavaScript do not share. See [Writing patterns](#writing-patterns).

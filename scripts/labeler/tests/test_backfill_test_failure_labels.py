@@ -248,13 +248,18 @@ class TestEventMode(TestCase):
             json.dump(data, f)
         return event_path
 
-    def run_event(self, payload, repo_labels=('testFailure', 'windows', 'linux')):
-        """Run main() on an event payload with gh mocked. Return the exit code and the gh calls made."""
+    def run_event(self, payload, repo_labels=('testFailure', 'windows', 'linux'), current=None):
+        """
+        Run main() on an event payload with gh mocked. Return the exit code and the gh calls made.
+        `gh issue view` returns `current` when given, otherwise the issue from the payload.
+        """
         calls = []
         def mock_run_gh(args):
             calls.append(args)
             if args[:2] == ['label', 'list']:
                 return json.dumps([{"name": name} for name in repo_labels])
+            if args[:2] == ['issue', 'view']:
+                return json.dumps(current if current is not None else payload['issue'])
             return ""
 
         with patch.object(backfill, 'run_gh', side_effect=mock_run_gh):
@@ -289,15 +294,12 @@ class TestEventMode(TestCase):
                 "html_url": "https://github.com/o/r/issues/43"
             }
         }
-        event_file = self.write_event(payload)
-
-        calls = []
-        with patch.object(backfill, 'run_gh', side_effect=calls.append):
-            with redirect_stdout(io.StringIO()):
-                code = backfill.main(['--event', event_file, '--config', self.config_path])
+        code, calls = self.run_event(payload)
 
         self.assertEqual(0, code)
-        self.assertEqual([], calls)
+        # The issue is fetched, but it is not a failure report, so nothing else is called.
+        self.assertEqual([['issue', 'view', '43', '--repo', 'adoptium/aqa-tests', '--json',
+                           'number,title,body,labels,url']], calls)
 
     def test_payload_with_no_issue_exits_cleanly(self):
         payload = {
@@ -348,6 +350,43 @@ class TestEventMode(TestCase):
         edits = [c for c in calls if c[:2] == ['issue', 'edit']]
         self.assertEqual([['issue', 'edit', '48', '--repo', 'adoptium/aqa-tests', '--add-label', 'windows']], edits)
 
+    def test_current_issue_is_used_instead_of_the_payload(self):
+        # The payload was written before a person tagged the issue with `epic` and edited the title again.
+        payload = {
+            "action": "edited",
+            "issue": {
+                "number": 49,
+                "title": "Foo.java FAILED on windows",
+                "body": "**Failing Test Info**\nTest Name: Foo",
+                "labels": [],
+                "html_url": "https://github.com/o/r/issues/49"
+            }
+        }
+        current = dict(payload['issue'], title="Foo.java FAILED on linux", labels=[{"name": "epic"}])
+        code, calls = self.run_event(payload, current=current)
+
+        self.assertEqual(0, code)
+        self.assertEqual([], [c for c in calls if c[:2] == ['issue', 'edit']])
+
+    def test_current_title_is_evaluated(self):
+        payload = {
+            "action": "edited",
+            "issue": {
+                "number": 50,
+                "title": "Foo.java FAILED on windows",
+                "body": "**Failing Test Info**\nTest Name: Foo",
+                "labels": [],
+                "html_url": "https://github.com/o/r/issues/50"
+            }
+        }
+        current = dict(payload['issue'], title="Foo.java FAILED on linux")
+        code, calls = self.run_event(payload, current=current)
+
+        self.assertEqual(0, code)
+        edits = [c for c in calls if c[:2] == ['issue', 'edit']]
+        self.assertEqual([['issue', 'edit', '50', '--repo', 'adoptium/aqa-tests', '--add-label',
+                           'testFailure,linux']], edits)
+
     def test_label_missing_from_repo_is_skipped(self):
         payload = {
             "action": "opened",
@@ -382,10 +421,11 @@ class TestEventMode(TestCase):
 
                 calls = []
                 out = io.StringIO()
-                with patch.object(backfill, 'fetch_repo_labels', return_value={'testFailure', 'windows', 'linux'}):
-                    with patch.object(backfill, 'run_gh', side_effect=calls.append):
-                        with redirect_stdout(out):
-                            code = backfill.main(['--event', event_file, '--config', self.config_path])
+                with patch.object(backfill, 'fetch_issue', return_value=payload['issue']):
+                    with patch.object(backfill, 'fetch_repo_labels', return_value={'testFailure', 'windows', 'linux'}):
+                        with patch.object(backfill, 'run_gh', side_effect=calls.append):
+                            with redirect_stdout(out):
+                                code = backfill.main(['--event', event_file, '--config', self.config_path])
 
                 self.assertEqual(0, code)
                 self.assertEqual([], calls)

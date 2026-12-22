@@ -11,8 +11,9 @@ Modes (exactly one):
   --detail    Dry-run 2: per-issue label diff and the matcher evidence behind every proposed label.
   --report    Write a Markdown audit report (issue, title, proposed labels, evidence, confidence).
   --apply     Add the proposed labels to the candidate issues. Idempotent. Never removes labels.
-  --event     Used by .github/workflows/labeler.yml: read one issue from a GitHub event payload file
-              ($GITHUB_EVENT_PATH) and add its proposed labels. Same rules as --apply, one issue only.
+  --event     Used by .github/workflows/labeler.yml: read the issue number from a GitHub event payload file
+              ($GITHUB_EVENT_PATH), fetch that issue as it is now and add its proposed labels. Same rules as
+              --apply, one issue only.
 
 Only issues that the configuration classifies as ``testFailure`` are candidates. Context labels
 (OS, architecture, suite type) are only proposed for candidates. Candidates that already carry a
@@ -63,6 +64,11 @@ def fetch_issues(repo, issues_file=None, limit=1000):
             return json.load(f)
     out = run_gh(['issue', 'list', '--repo', repo, '--state', 'open', '--limit', str(limit),
                   '--json', 'number,title,body,labels,url'])
+    return json.loads(out)
+
+
+def fetch_issue(repo, number):
+    out = run_gh(['issue', 'view', str(number), '--repo', repo, '--json', 'number,title,body,labels,url'])
     return json.loads(out)
 
 
@@ -277,9 +283,12 @@ def main(argv=None):
     if args.event:
         with open(args.event, encoding='utf-8') as f:
             event = json.load(f)
-        issue = event.get('issue')
-        if not issue:
+        event_issue = event.get('issue')
+        if not event_issue:
             return 0
+        # The payload is a snapshot from when the event fired. A run that waited in the concurrency queue
+        # would see stale text and labels, so evaluate the issue as it is now.
+        issue = fetch_issue(args.repo, event_issue['number'])
         proposal = classify(rules, issue)
         if not proposal:
             return 0
