@@ -1,13 +1,12 @@
 """
-Loads and evaluates ``.github/labeler.yml``, which uses the fuxingloh/multi-labeler ``version: v1`` format.
+Loads and evaluates ``.github/labeler.yml`` (``version: v1`` format).
 
 A rule fires when any of its ``title``, ``body`` or ``comment`` matchers matches (``re.search`` in ASCII
 mode). The same code runs in the labeler workflow, in the backfill tool and in the unit tests.
 
 Only the matcher keys that apply to issues are supported (``title``, ``body``, ``comment``).
-Patterns must use syntax shared by Python ``re`` and JavaScript ``RegExp``, so the file stays compatible
-with multi-labeler; ``validate_pattern`` rejects Python-only constructs (inline flags, ``(?P<name>``,
-``\\A``, ``\\Z``, ...).
+Patterns must use syntax shared by Python ``re`` and JavaScript ``RegExp``; ``validate_pattern`` rejects
+Python-only constructs (inline flags, ``(?P<name>``, ``\\A``, ``\\Z``, ...).
 """
 
 import re
@@ -17,7 +16,7 @@ import yaml
 
 SUPPORTED_MATCHERS = ('title', 'body', 'comment')
 
-# Valid for the multi-labeler Action but not evaluated here (PR-only or file based matchers).
+# Valid in the configuration format but not evaluated here (PR-only or file based matchers).
 UNSUPPORTED_MATCHERS = ('branch', 'baseBranch', 'commits', 'author', 'files')
 
 # Constructs that behave differently, or do not exist, in JavaScript regular expressions.
@@ -31,7 +30,7 @@ _NON_PORTABLE = (
 
 
 class ConfigError(ValueError):
-    """Raised when a labeler configuration is malformed or not portable to multi-labeler."""
+    """Raised when a labeler configuration is malformed or not portable to JavaScript."""
 
 
 @dataclass(frozen=True)
@@ -112,8 +111,8 @@ def load_config(path):
 
 def evaluate(rules, title='', body='', comment=''):
     """
-    Return every matcher hit, in configuration order. A rule fires when ANY of its matchers matches,
-    exactly like multi-labeler (matchers within a rule are OR-ed, results are appended and de-duplicated).
+    Return every matcher hit, in configuration order. A rule fires when ANY of its matchers matches
+    (matchers within a rule are OR-ed, results are appended and de-duplicated).
     """
     texts = {'title': title or '', 'body': body or '', 'comment': comment or ''}
     evidence = []

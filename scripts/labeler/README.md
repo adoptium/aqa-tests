@@ -9,6 +9,7 @@ Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
+limitations under the License.
 -->
 
 # Failing Test Issue Labeler
@@ -41,13 +42,13 @@ The script takes only the issue number from the event payload, fetches the issue
 
 ## Rules in `.github/labeler.yml`
 
-The file uses the [`fuxingloh/multi-labeler`](https://github.com/fuxingloh/multi-labeler) `version: v1` format. A rule fires when any of its matchers matches, and only the `title` and `body` matchers are used. The patterns are evaluated by [`labeler_config.py`](labeler_config.py) with Python's `re` module in ASCII mode.
+The file uses a `version: v1` format. A rule fires when any of its matchers matches, and only the `title` and `body` matchers are used. The patterns are evaluated by [`labeler_config.py`](labeler_config.py) with Python's `re` module in ASCII mode.
 
 ### `testFailure`
 
-An issue is a failing test report if either rule matches. Code blocks are removed from the body before the rules are evaluated, so text in pasted console output never counts.
+An issue is a failing test report if either rule matches. Fenced code blocks (opened by three or more backticks or tildes) are removed from the body before the rules are evaluated, so text in pasted console output never counts. A fence indented four or more spaces is not a fence.
 
-1. **Template report.** The body contains `**Failing Test Info**`. The title and `Jenkins Test Job Name:` are not checked by this rule, so a title that merely contains `FAILED` is not enough.
+1. **Template report.** The body has a line that starts with `**Failing Test Info**`. The title and `Jenkins Test Job Name:` are not checked by this rule, so a title that merely contains `FAILED` is not enough.
 2. **Free-form report.** The title contains a failure word (`fail`, `failed`, `failing`, `failure` and their upper-case forms) together with something that identifies a test, such as a `.java` or `.sh` file, a `jdk_*` or `hotspot_*` target, a `*Test` name, a Jenkins job name like `extended.openjdk_...`, or the phrase "test failure". Titles about workflows, pipelines, automation or enhancements (for example "Fail fast if ...", "Workflow build FAILED on windows") are excluded, as are titles containing `triage`, `dashboard`, `summary`, `notification`, `document`, `metrics` or `proposal` (for example "Document how to triage test failures"). The exclusions are a list of words, so other titles about handling failures can still match.
 
 ### Context labels
@@ -61,7 +62,7 @@ An issue is a failing test report if either rule matches. Code blocks are remove
 Context labels are only proposed for issues that are classified as `testFailure`, and they come only from:
 
 - the issue **title**, and
-- the first `Jenkins Test Job Name:` line of the body, outside any code block.
+- the first line of the body that starts with `Jenkins Test Job Name:`, comes after the `**Failing Test Info**` marker and is outside any fenced code block.
 
 They are never taken from the rest of the body, so text in pasted console output cannot add labels. The template's own placeholder job name (`Test_openjdk8_hs_extended.openjdk_arm_linux_testList_0`, with or without the `(Example: ...)` brackets) is ignored.
 
@@ -74,7 +75,7 @@ Other behaviours worth knowing:
 
 ### Writing patterns
 
-Keep new patterns to syntax that Python `re` and JavaScript `RegExp` share, so the file stays usable with `multi-labeler`. `labeler_config.py` rejects the Python-only constructs (inline flags such as `(?i)`, `(?P<name>...)`, `\A`, `\Z`, possessive quantifiers), and the tests fail if a pattern uses one.
+Keep new patterns to syntax that Python `re` and JavaScript `RegExp` share. `labeler_config.py` rejects the Python-only constructs (inline flags such as `(?i)`, `(?P<name>...)`, `\A`, `\Z`, possessive quantifiers), and the tests fail if a pattern uses one.
 
 - Spell out case variants instead of using inline flags, for example `[Ww]indows`.
 - Do not use `\b`. It treats `_` as a word character, and Jenkins job names such as `Test_openjdk8_hs_extended.openjdk_x86-64_windows` use `_`. Use `(?<![A-Za-z0-9])` and `(?![A-Za-z0-9])` instead.
@@ -156,7 +157,7 @@ When you change `.github/labeler.yml`, add or update a case in `tests/test_label
 
 ## Troubleshooting
 
-- **The workflow ran but added nothing.** The issue was not classified as `testFailure`, it already had every label that matched, or it carries a non-failure label such as `enhancement` or `epic` and was skipped. After an edit, the new title or body may simply not match anything new. Run `--detail --only <number>` to see which rules matched. The title and the first `Jenkins Test Job Name:` line outside a code block are the only text that adds context labels.
+- **The workflow ran but added nothing.** The issue was not classified as `testFailure`, it already had every label that matched, or it carries a non-failure label such as `enhancement` or `epic` and was skipped. After an edit, the new title or body may simply not match anything new. Run `--detail --only <number>` to see which rules matched. The title and the first `Jenkins Test Job Name:` line outside a fenced code block are the only text that adds context labels.
 - **A label I removed came back.** The next edit or reopen of the issue runs the rules again, and the label is added again if they still match. Add a non-failure label such as `enhancement` to stop this, or edit the text so the rules no longer match.
 - **`gh` errors in the workflow log.** The script exits with status 1 if `gh issue edit` fails for the issue. If `gh issue view` or `gh label list` fails, for example because of a network problem or missing permissions, the script prints an `::error::` line with the `gh` message and exits with status 1. It does not retry.
 - **A configuration error mentioning JavaScript.** A pattern uses syntax that Python and JavaScript do not share. See [Writing patterns](#writing-patterns).
