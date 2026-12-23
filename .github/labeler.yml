@@ -20,10 +20,11 @@ labels:
       body: '\*\*Failing Test Info\*\*'
 
   # Free-form reports: a failure word together with something that identifies a test, unless the title
-  # is about workflows, pipelines, automation or enhancements (e.g. "Fail fast if ...", "Auto rerun FAILURE ...").
+  # is about workflows, pipelines, automation, enhancements or process (triage, dashboards, documents, metrics ...)
+  # (e.g. "Fail fast if ...", "Auto rerun FAILURE ...", "Document how to triage test failures").
   - label: testFailure
     matcher:
-      title: '^(?!.*(?:[Ww]orkflow|[Pp]ipeline|[Ee]nhance|[Ff]ail[ -][Ff]ast|(?<![A-Za-z0-9_])[Rr]erun(?![A-Za-z0-9_])|[Rr]estartable|[Rr]educe|[Aa]utomate|trapme))(?=.*(?<![A-Za-z0-9])(?:[Ff]ail(?:s|ed|ing|ures?)?|FAIL(?:S|ED|ING|URES?)?)(?![A-Za-z]))(?=.*(?:\.(?:java|sh)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:jdk|hotspot)_[A-Za-z0-9_]+|(?<![A-Za-z0-9])(?:dacapo|quarkus)[-_]|[A-Za-z0-9]Tests?(?![A-Za-z])|(?:sanity|extended|special|dev)\.(?:openjdk|functional|system|perf|external|jck)|Test_openjdk[0-9]+|(?<![A-Za-z0-9])Test[A-Z][A-Za-z0-9_]*|(?<![A-Za-z0-9])[Tt]ests? (?:[Ff]ail(?:s|ed|ing|ures?)?|FAIL(?:S|ED|ING|URES?)?)(?![A-Za-z])|(?<![A-Za-z0-9])[Ff]ail(?:ing|ures?)? tests?(?![A-Za-z])|[Tt]est[ -]?[Ff]ailures?))'
+      title: '^(?!.*(?:[Ww]orkflow|[Pp]ipeline|[Ee]nhance|[Ff]ail[ -][Ff]ast|(?<![A-Za-z0-9_])[Rr]erun(?![A-Za-z0-9_])|[Rr]estartable|[Rr]educe|[Aa]utomate|trapme|[Tt]riage|[Dd]ashboard|[Ss]ummary|[Nn]otification|[Dd]ocument|[Mm]etrics|[Pp]roposal))(?=.*(?<![A-Za-z0-9])(?:[Ff]ail(?:s|ed|ing|ures?)?|FAIL(?:S|ED|ING|URES?)?)(?![A-Za-z]))(?=.*(?:\.(?:java|sh)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:jdk|hotspot)_[A-Za-z0-9_]+|(?<![A-Za-z0-9])(?:dacapo|quarkus)[-_]|[A-Za-z0-9]Tests?(?![A-Za-z])|(?:sanity|extended|special|dev)\.(?:openjdk|functional|system|perf|external|jck)|Test_openjdk[0-9]+|(?<![A-Za-z0-9])Test[A-Z][A-Za-z0-9_]*|(?<![A-Za-z0-9])[Tt]ests? (?:[Ff]ail(?:s|ed|ing|ures?)?|FAIL(?:S|ED|ING|URES?)?)(?![A-Za-z])|(?<![A-Za-z0-9])[Ff]ail(?:ing|ures?)? tests?(?![A-Za-z])|[Tt]est[ -]?[Ff]ailures?))'
 
   # ---------------------------------------------------------------------------------------------------
   # Operating system. "except windows" excludes that OS ("... failed on all platforms except windows").

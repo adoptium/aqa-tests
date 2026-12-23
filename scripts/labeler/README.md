@@ -48,7 +48,7 @@ The file uses the [`fuxingloh/multi-labeler`](https://github.com/fuxingloh/multi
 An issue is a failing test report if either rule matches. Code blocks are removed from the body before the rules are evaluated, so text in pasted console output never counts.
 
 1. **Template report.** The body contains `**Failing Test Info**`. The title and `Jenkins Test Job Name:` are not checked by this rule, so a title that merely contains `FAILED` is not enough.
-2. **Free-form report.** The title contains a failure word (`fail`, `failed`, `failing`, `failure` and their upper-case forms) together with something that identifies a test, such as a `.java` or `.sh` file, a `jdk_*` or `hotspot_*` target, a `*Test` name, a Jenkins job name like `extended.openjdk_...`, or the phrase "test failure". Titles about workflows, pipelines, automation or enhancements (for example "Fail fast if ...", "Workflow build FAILED on windows") are excluded.
+2. **Free-form report.** The title contains a failure word (`fail`, `failed`, `failing`, `failure` and their upper-case forms) together with something that identifies a test, such as a `.java` or `.sh` file, a `jdk_*` or `hotspot_*` target, a `*Test` name, a Jenkins job name like `extended.openjdk_...`, or the phrase "test failure". Titles about workflows, pipelines, automation or enhancements (for example "Fail fast if ...", "Workflow build FAILED on windows") are excluded, as are titles containing `triage`, `dashboard`, `summary`, `notification`, `document`, `metrics` or `proposal` (for example "Document how to triage test failures"). The exclusions are a list of words, so other titles about handling failures can still match.
 
 ### Context labels
 
