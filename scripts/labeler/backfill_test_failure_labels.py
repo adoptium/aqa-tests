@@ -292,13 +292,17 @@ def main(argv=None):
         event_issue = event.get('issue')
         if not event_issue:
             return 0
-        # The payload is a snapshot from when the event fired. A run that waited in the concurrency queue
-        # would see stale text and labels, so evaluate the issue as it is now.
-        issue = fetch_issue(args.repo, event_issue['number'])
-        proposal = classify(rules, issue)
-        if not proposal:
-            return 0
-        repo_labels = fetch_repo_labels(args.repo)
+        try:
+            # The payload is a snapshot from when the event fired. A run that waited in the concurrency queue
+            # would see stale text and labels, so evaluate the issue as it is now.
+            issue = fetch_issue(args.repo, event_issue['number'])
+            proposal = classify(rules, issue)
+            if not proposal:
+                return 0
+            repo_labels = fetch_repo_labels(args.repo)
+        except GhError as e:
+            print(f'::error::{e}')
+            return 1
         return 1 if apply_labels(args.repo, [proposal], args.only, repo_labels) else 0
 
     issues = fetch_issues(args.repo, args.issues_file)
