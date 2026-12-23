@@ -41,6 +41,8 @@ TEMPLATE_MARKER = re.compile(r'^\*\*Failing Test Info\*\*')
 JOB_NAME_PREFIX = 'Jenkins Test Job Name:'
 CODE_BLOCK = re.compile(r'^[ ]{0,3}(?:((`)\2{2,})[^`\r\n]*|((~)\4{2,})[^\r\n]*)\r?\n.*?(?:^[ \t]*(?:\1\2*|\3\4*)[ \t]*\r?$|\Z)', re.MULTILINE | re.DOTALL)
 NON_FAILURE_LABELS = ('enhancement', 'epic', 'release triage', 'discussion', 'docs')
+# Test file paths in titles (``javax/crypto/Mac/Test.java``): not context, but evidence for ``testFailure``.
+TEST_FILE_PATH = re.compile(r'\S*/\S*\.(?:java|sh)\S*')
 
 
 class GhError(RuntimeError):
@@ -108,7 +110,10 @@ def classify(rules, issue):
     """Return the proposal for one issue, or None when it is not a failing-test candidate."""
     title = issue.get('title') or ''
     body = sanitize_body(issue.get('body'))
-    hits = evaluate(rules, title=title, body=body)
+    # ``testFailure`` sees the original title, whose ``.java``/``.sh`` path is evidence. Context labels do not.
+    hits = [hit for hit in evaluate(rules, title=title, body=body) if hit.label == TEST_FAILURE_LABEL]
+    hits += [hit for hit in evaluate(rules, title=TEST_FILE_PATH.sub(' ', title), body=body)
+             if hit.label != TEST_FAILURE_LABEL]
     proposed = []
     for hit in hits:
         if hit.label not in proposed:
