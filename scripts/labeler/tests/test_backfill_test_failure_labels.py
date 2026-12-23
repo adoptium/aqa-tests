@@ -208,13 +208,13 @@ class TestSanitizeBody(TestCase):
         self.assertEqual('**Failing Test Info**', backfill.sanitize_body(body))
 
     def test_longer_outer_fence_is_not_closed_by_a_shorter_inner_fence(self):
-        body = ('````\n```\nJenkins Test Job Name: x aix\n```\nJenkins Test Job Name: y mac\n````\n'
+        body = ('**Failing Test Info**\n````\n```\nJenkins Test Job Name: x aix\n```\nJenkins Test Job Name: y mac\n````\n'
                 'Jenkins Test Job Name: z linux\n')
-        self.assertEqual('Jenkins Test Job Name: z linux', backfill.sanitize_body(body))
+        self.assertEqual('**Failing Test Info**\nJenkins Test Job Name: z linux', backfill.sanitize_body(body))
 
     def test_fence_is_not_closed_by_a_different_character(self):
-        body = '```\nJenkins Test Job Name: x aix\n~~~\nJenkins Test Job Name: y mac\n```\nJenkins Test Job Name: z linux\n'
-        self.assertEqual('Jenkins Test Job Name: z linux', backfill.sanitize_body(body))
+        body = '**Failing Test Info**\n```\nJenkins Test Job Name: x aix\n~~~\nJenkins Test Job Name: y mac\n```\nJenkins Test Job Name: z linux\n'
+        self.assertEqual('**Failing Test Info**\nJenkins Test Job Name: z linux', backfill.sanitize_body(body))
 
     def test_log_paste_in_a_code_fence_cannot_add_context_labels(self):
         rules = load_config(REAL_CONFIG_PATH)

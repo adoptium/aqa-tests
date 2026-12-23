@@ -37,9 +37,9 @@ DEFAULT_CONFIG = '.github/labeler.yml'
 GH_TIMEOUT_SECONDS = 120
 
 # Marker that identifies a report created from the "Failing test report" template.
-TEMPLATE_MARKER = re.compile(r'\*\*Failing Test Info\*\*')
+TEMPLATE_MARKER = re.compile(r'^\*\*Failing Test Info\*\*')
 JOB_NAME_PREFIX = 'Jenkins Test Job Name:'
-CODE_BLOCK = re.compile(r'^[ \t]*((`|~)\2{2,})[^\n]*\n.*?(?:^[ \t]*\1\2*[ \t]*\r?$|\Z)', re.MULTILINE | re.DOTALL)
+CODE_BLOCK = re.compile(r'^[ ]{0,3}(?:((`)\2{2,})[^`\r\n]*|((~)\4{2,})[^\r\n]*)\r?\n.*?(?:^[ \t]*(?:\1\2*|\3\4*)[ \t]*\r?$|\Z)', re.MULTILINE | re.DOTALL)
 NON_FAILURE_LABELS = ('enhancement', 'epic', 'release triage', 'discussion', 'docs')
 
 
@@ -84,8 +84,9 @@ def existing_labels(issue):
 def sanitize_body(body=''):
     """
     Reduce an issue body to the parts the rules may look at: the ``**Failing Test Info**`` template marker
-    and the first ``Jenkins Test Job Name:`` line. Fenced code blocks (``` or ~~~, closed or not) are
-    removed first, so console output pasted into the issue cannot trigger or poison any rule.
+    at column 0 and the first ``Jenkins Test Job Name:`` line that follows it at column 0. Fenced code
+    blocks (``` or ~~~, closed or not) are removed first, so console output pasted into the issue
+    cannot trigger or poison any rule.
     """
     if not body:
         return ''
@@ -93,11 +94,11 @@ def sanitize_body(body=''):
     has_marker = False
     has_job_name = False
     for line in CODE_BLOCK.sub('', body).splitlines():
-        marker = TEMPLATE_MARKER.search(line)
+        marker = TEMPLATE_MARKER.match(line)
         if marker and not has_marker:
             lines.append(marker.group(0))
             has_marker = True
-        elif line.strip().startswith(JOB_NAME_PREFIX) and not has_job_name:
+        elif has_marker and line.startswith(JOB_NAME_PREFIX) and not has_job_name:
             lines.append(line.strip())
             has_job_name = True
     return '\n'.join(lines)
