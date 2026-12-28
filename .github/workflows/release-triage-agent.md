@@ -159,6 +159,7 @@ mcp-scripts:
         if (!Number.isInteger(n) || n < 1 || n > spec.maxLimit) {
           return { error: `limit must be an integer between 1 and ${spec.maxLimit}` };
         }
+        clean.set("limit", String(n));
       }
       const max = Math.min(Math.max(Number(tail_chars) || 200000, 1), 1000000);
       const target = `https://trss.adoptium.net/api/${route}` + (clean.toString() ? `?${clean.toString()}` : "");
