@@ -9,7 +9,10 @@ permissions:
 jobs:
   autoTestPR:
     runs-on: ubuntu-latest
-    if: startsWith(github.event.comment.body, 'auto exclude test')
+    # Only repository members/collaborators may trigger this (it creates a PR and labels the issue)
+    if: >-
+      startsWith(github.event.comment.body, 'auto exclude test') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     steps:
       - name: Set up Python 3.14
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -34,13 +37,17 @@ jobs:
       - name: run script
         env:
           comment_body: ${{ github.event.comment.body }}
+          comment_url: ${{ github.event.comment.html_url }}
         run: |
           git config --list
-          python TKG/scripts/testBot/disable.py -m "$comment_body" -c "${{ github.event.comment.html_url }}" -d "$GITHUB_WORKSPACE/tests"
+          python TKG/scripts/testBot/disable.py -m "$comment_body" -c "$comment_url" -d "$GITHUB_WORKSPACE/tests"
       - name: test cannot be found
         if: failure()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMENTS_URL: ${{ github.event.issue.comments_url }}
         run: |
-          curl -u github-actions:${{ secrets.GITHUB_TOKEN }} -d '{ "body":  "The specified test cannot be excluded. Action run: https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}" }' -X POST ${{ github.event.issue.comments_url }}
+          curl -u "github-actions:${GITHUB_TOKEN}" -d "{ \"body\":  \"The specified test cannot be excluded. Action run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\" }" -X POST "$COMMENTS_URL"
       - name: Prepare title
         id: title
         env:
@@ -68,8 +75,11 @@ jobs:
           branch-suffix: 'random'
           signoff: 'true'
       - name: add label
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_URL: ${{ github.event.issue.url }}
         run: |
-          curl -u github-actions:${{ secrets.GITHUB_TOKEN }} -d '{"labels":["test excluded"]}' -X POST ${{ github.event.issue.url }}/labels
+          curl -u "github-actions:${GITHUB_TOKEN}" -d '{"labels":["test excluded"]}' -X POST "${ISSUE_URL}/labels"
 
   exclude-openjdk-test:
     runs-on: ubuntu-latest

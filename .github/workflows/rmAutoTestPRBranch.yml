@@ -2,11 +2,17 @@ name: "Remove autoTestPR branch"
 on:
   pull_request:
     types: [closed]
+permissions:
+  contents: write
 jobs:
   rmAutoTestPRBranch:
     runs-on: ubuntu-latest
     if: startsWith(github.event.pull_request.title, 'auto exclude test') && startsWith(github.event.pull_request.head.ref, 'autoTestPR') && (github.event.pull_request.user.login == 'github-actions[bot]')
     steps:
       - name: remove auto test PR branch when the PR is closed
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_REPO_URL: ${{ github.event.pull_request.head.repo.url }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          curl -u github-actions:${{ secrets.GITHUB_TOKEN }} -X DELETE ${{ github.event.pull_request.head.repo.url }}/git/refs/heads/${{ github.event.pull_request.head.ref }}
+          curl -u "github-actions:${GITHUB_TOKEN}" -X DELETE "${HEAD_REPO_URL}/git/refs/heads/${HEAD_REF}"

@@ -99,6 +99,16 @@ jobs:
         run: |
           TARGET="$INPUT_TARGET"
 
+          # Reject anything that is not a plain branch name (no leading '-', no '..', no shell/API metacharacters)
+          if ! [[ "$TARGET" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$TARGET" == *..* ]]; then
+            gh api \
+              --method POST \
+              -H "Accept: application/vnd.github+json" \
+              "/repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/comments" \
+              -f body="@${COMMENTER} ❌ Cannot cherry-pick: invalid target branch name."
+            exit 1
+          fi
+
           # Verify the specified branch exists
           if ! gh api "/repos/${{ github.repository }}/branches/$TARGET" > /dev/null 2>&1; then
             gh api \
