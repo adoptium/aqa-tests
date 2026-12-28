@@ -21,18 +21,17 @@ network:
   allowed:
     - defaults
     - github
-    - trss.adoptium.net
     - ci.adoptium.net
 tools:
   github:
     mode: gh-proxy
     toolsets: [issues, repos]
-  bash: ["curl", "jq", "grep", "sed", "head", "tail", "cut", "sort", "uniq", "wc"]
+  bash: ["jq", "grep", "sed", "head", "tail", "cut", "sort", "uniq", "wc"]
 mcp-scripts:
   jenkins-get:
     description: >-
       Authenticated, read-only GET of a ci.adoptium.net Jenkins URL (anonymous access is disabled, so curl cannot read Jenkins).
-      Only `<job-url>/api/json[?tree=...]` and `<job-url>/consoleText` are allowed. Returns JSON {status, ok, body, truncated} or {error}.
+      Only `<job-url>/api/json[?tree=...]` and `<job-url>/consoleText` of jobs under `/job/...` (optionally with a numeric build number) are allowed. Returns JSON {status, ok, body, truncated} or {error}.
     inputs:
       url:
         type: string
@@ -60,11 +59,11 @@ mcp-scripts:
       if (u.pathname.includes("..") || u.pathname.includes("//") || /%2e|%2f|%5c/i.test(u.pathname)) {
         return { error: "Path is not allowed" };
       }
+      if (!/^\/job\/[^/]+(?:\/job\/[^/]+)*(?:\/\d+)?\/(?:api\/json|consoleText)$/.test(u.pathname)) {
+        return { error: "Only /job/<name>[/job/<name>...][/<build number>]/api/json or /consoleText are allowed" };
+      }
       const isApi = u.pathname.endsWith("/api/json");
       const isConsole = u.pathname.endsWith("/consoleText");
-      if (!isApi && !isConsole) {
-        return { error: "Only /api/json and /consoleText are allowed" };
-      }
       if (isConsole && u.search) {
         return { error: "/consoleText takes no query string" };
       }
@@ -92,6 +91,93 @@ mcp-scripts:
         return { status: res.status, ok: res.ok, truncated, body };
       } catch (e) {
         return { error: `Request failed: ${e && e.name ? e.name : "error"}; Jenkins data is unavailable.` };
+      }
+  trss-get:
+    description: >-
+      Read-only GET of one allowlisted TRSS API route (https://trss.adoptium.net/api/<route>). Some TRSS routes modify live data through plain GET requests,
+      so only the routes and parameters listed in the prompt's "TRSS API" table are accepted; anything else is rejected. Returns JSON {status, ok, body, truncated} or {error}.
+    inputs:
+      route:
+        type: string
+        required: true
+        description: "TRSS route name, for example getTestInfoByBuildInfo"
+      query:
+        type: string
+        required: false
+        description: "URL query string for the route without the leading '?', with values URL-encoded, for example url=https%3A%2F%2Fci.adoptium.net%2F&buildName=Test_x&buildNum=12"
+      tail_chars:
+        type: number
+        default: 200000
+        description: "Return at most this many characters from the END of the response (default 200000, maximum 1000000)"
+    timeout: 120
+    script: |
+      const ROUTES = {
+        parseJenkinsUrl: { allowed: ["jenkinsUrl"], required: ["jenkinsUrl"] },
+        getTestInfoByBuildInfo: { allowed: ["url", "buildName", "buildNum"], required: ["url", "buildName", "buildNum"] },
+        getTotals: { allowed: ["id", "url", "buildName", "buildNum"], anyOf: [["id"], ["url", "buildName", "buildNum"]] },
+        getChildBuilds: { allowed: ["parentId"], required: ["parentId"] },
+        getAllChildBuilds: { allowed: ["parentId", "buildResult", "testSummaryResult", "buildNameRegex"], required: ["parentId"] },
+        getBuildHistory: { allowed: ["parentId", "limit", "asc", "buildName", "buildResult", "buildNum"], required: ["parentId", "limit"], maxLimit: 100 },
+        getParents: { allowed: ["id"], required: ["id"] },
+        getRemoteJckBuildInfo: { allowed: ["url", "buildName", "buildNum"], required: ["url", "buildName", "buildNum"] },
+        getTestById: { allowed: ["id"], required: ["id"] },
+        getHistoryPerTest: { allowed: ["testId", "limit"], required: ["testId", "limit"], maxLimit: 100 },
+        getTestPerPlatform: { allowed: ["testId"], required: ["testId"] },
+        getTestByTestName: { allowed: ["testName", "buildNames", "beforeTimestamp"], required: ["testName"] },
+        getErrorInOutput: { allowed: ["id"], required: ["id"] },
+        getOutputById: { allowed: ["id"], required: ["id"] },
+      };
+      if (typeof route !== "string" || !Object.prototype.hasOwnProperty.call(ROUTES, route)) {
+        return { error: "Route is not allowed. Allowed routes: " + Object.keys(ROUTES).join(", ") };
+      }
+      const spec = ROUTES[route];
+      let incoming;
+      try { incoming = new URLSearchParams(query || ""); } catch (e) { return { error: "Invalid query string" }; }
+      const clean = new URLSearchParams();
+      for (const [k, v] of incoming) {
+        if (!spec.allowed.includes(k)) {
+          return { error: `Parameter '${k}' is not allowed for route ${route}. Allowed: ${spec.allowed.join(", ")}` };
+        }
+        if (clean.has(k)) {
+          return { error: `Parameter '${k}' given more than once` };
+        }
+        if (v.length > 2000) {
+          return { error: `Parameter '${k}' is too long` };
+        }
+        clean.set(k, v);
+      }
+      for (const k of spec.required || []) {
+        if (!clean.has(k) || clean.get(k) === "") {
+          return { error: `Parameter '${k}' is required for route ${route}` };
+        }
+      }
+      if (spec.anyOf && !spec.anyOf.some((group) => group.every((k) => clean.get(k)))) {
+        return { error: "Route " + route + " needs one of: " + spec.anyOf.map((g) => g.join("+")).join(" or ") };
+      }
+      if (spec.maxLimit) {
+        const n = Number(clean.get("limit"));
+        if (!Number.isInteger(n) || n < 1 || n > spec.maxLimit) {
+          return { error: `limit must be an integer between 1 and ${spec.maxLimit}` };
+        }
+        clean.set("limit", String(n));
+      }
+      const max = Math.min(Math.max(Number(tail_chars) || 200000, 1), 1000000);
+      const target = `https://trss.adoptium.net/api/${route}` + (clean.toString() ? `?${clean.toString()}` : "");
+      try {
+        const res = await fetch(target, {
+          method: "GET",
+          redirect: "manual",
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(100000),
+        });
+        if (res.status >= 300 && res.status < 400) {
+          return { status: res.status, ok: false, error: "Redirect not followed; TRSS data is unavailable." };
+        }
+        const text = await res.text();
+        const truncated = text.length > max;
+        return { status: res.status, ok: res.ok, truncated, body: truncated ? text.slice(text.length - max) : text };
+      } catch (e) {
+        return { error: `Request failed: ${e && e.name ? e.name : "error"}; TRSS data is unavailable.` };
       }
 safe-outputs:
   update-issue:
@@ -159,8 +245,10 @@ deciding anything; deliveries and runs may overlap with human edits.
 
 For each open parent issue, compare its `Primary Platforms` / `Secondary Platforms` with the child issues linked in its checklist.
 For a platform with no open or recently closed child issue, do not create an issue (new issues would not be linked into the parent checklist, which you may not edit).
-Instead mention the missing platform in a comment on the parent issue (`add-comment`, only if no earlier comment already reports it), so that a maintainer can run
-`create-release-issues.yml`. Do not create parent or child issues.
+Instead mention the missing platform in a comment (`add-comment`) on the first open child issue listed in that parent's checklist, so that a maintainer can run
+`create-release-issues.yml`. Link the parent issue and name the missing platform(s) in the comment. You cannot comment on the parent itself: `add-comment` only accepts issues whose title starts with `Triage Automated Tests for`.
+Post it only if no comment on any child issue of that parent already reports the same missing platform(s). If the parent has no open child issue, post nothing and give the missing platforms as the reason when you call `noop`.
+Do not create parent or child issues.
 
 ## Step 2: Link Jenkins jobs into child issues
 
@@ -181,7 +269,7 @@ Only when the parent body contains a Jenkins pipeline URL:
 **Jenkins access:** anonymous access to `ci.adoptium.net` is disabled and `ci.adoptium.net` is not reachable with `curl`. Read every Jenkins URL (`api/json`, `consoleText`) only through the
 `jenkins-get` tool, which is authenticated and read-only. It accepts only `/api/json` (with an optional `tree=` parameter) and `/consoleText` URLs, and returns the last `tail_chars` characters of the response
 (use a small `tail_chars` for large consoles). Never ask for, print, or try to find credentials. Do not fetch Grinder, `rerunJobs`, `parambuild` or other Jenkins URLs; those are only links to quote.
-Always use `curl -sSg` for TRSS requests. A tool `error`, a non-2xx `status`, an authentication failure (401/403), a redirect, or a non-zero curl exit code is "data unavailable", not "no data": say so and do not treat it as a result.
+Read TRSS only through the `trss-get` tool. A tool `error`, a non-2xx `status`, an authentication failure (401/403) or a redirect is "data unavailable", not "no data": say so and do not treat it as a result.
 If every Jenkins request fails with 401/403 or "credentials are not configured", call `report_incomplete` saying that the Jenkins credentials are missing or invalid, and make no other changes.
 If the parent has no Jenkins link yet, or the links return no data, do not guess URLs; `noop` for that parent.
 
@@ -332,11 +420,11 @@ A target counts as complete only in the first two states.
 ### TRSS API (read-only)
 
 TRSS (Test Result Summary Service) is at `https://trss.adoptium.net`; its API is `https://trss.adoptium.net/api/<route>` with query-string
-parameters, called with `curl -sSg`. Routes are defined in
+parameters, called only through the `trss-get` tool (arguments `route` and `query`, the URL-encoded query string without the leading `?`). `curl` and direct network access to TRSS are not available. Routes are defined in
 [aqa-test-tools `TestResultSummaryService/routes`](https://github.com/adoptium/aqa-test-tools/tree/master/TestResultSummaryService/routes).
 
-**Safety rule: some TRSS routes modify live data even though they are plain HTTP GETs. Call ONLY the routes in the allowlist below.
-Never call any route whose name starts with `delete`, and never call any route that is not in the allowlist.**
+**Safety rule: some TRSS routes modify live data even though they are plain HTTP GETs. `trss-get` enforces the allowlist below (routes, parameters and `limit` of at most 100) and rejects everything else.
+Never try to work around it, never call any route whose name starts with `delete`, and never call any route that is not in the allowlist.**
 If you need data that no allowlisted route provides, do not make the call; state in the issue that the data was not retrieved.
 
 Allowed routes:

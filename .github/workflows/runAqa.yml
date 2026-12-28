@@ -3,12 +3,17 @@ on:
   issue_comment:
     types: [created]
 permissions:
-      contents: write
-      issues: write
+  contents: read
 jobs:
   parseComment:
     runs-on: ubuntu-latest
-    if: startsWith(github.event.comment.body, 'run aqa') && github.event.issue.pull_request
+    permissions:
+      contents: read
+      issues: write
+    # Only repository members/collaborators may trigger builds, since they run code from the PR.
+    if: >-
+      startsWith(github.event.comment.body, 'run aqa') && github.event.issue.pull_request &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     outputs:
       workflow_url: ${{ steps.workflow_run_info.outputs.url }}
       workflow_id: ${{ steps.workflow_run_info.outputs.id }}
@@ -25,6 +30,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         path: 'main'
+        persist-credentials: false
     # Checkout the main TKG repo to access the shared script `scripts/testRepo/runAqaArgParse.py`
     - name: Checkout main TKG repo
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,6 +38,7 @@ jobs:
         repository: 'adoptium/TKG.git'
         ref: 'master'
         path: 'TKG'
+        persist-credentials: false
     - name: Parse parameters
       env:
         args: ${{ github.event.comment.body }}
@@ -39,14 +46,15 @@ jobs:
       id: argparse
     - name: Output log
       if: failure()
-      # Store the contents of log.txt into an environment variable and escape characters to preserve newlines and other symbols.
+      # Store the contents of log.txt in a step output using a random delimiter so its contents cannot inject workflow commands.
       run: |
-        log=$(cat log.txt)
-        log="${log//'%'/'%25'}"
-        log="${log//$'\n'/'%0A'}"
-        log="${log//$'\r'/'%0D'}"
-        log="${log//'`'/'\`'}"
-        echo ::set-output name=log::$log
+        delimiter="EOF_$(openssl rand -hex 16)"
+        {
+          echo "log<<${delimiter}"
+          cat log.txt
+          echo
+          echo "${delimiter}"
+        } >> "$GITHUB_OUTPUT"
       id: output_log
     - name: Create error comment
       if: failure()
@@ -76,20 +84,30 @@ jobs:
       id: failure_report
     - name: Create success comment
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        SDK_RESOURCE: ${{ steps.argparse.outputs.sdk_resource }}
+        CUSTOMIZED_SDK_URL: ${{ steps.argparse.outputs.customized_sdk_url }}
+        ARCHIVE_EXTENSION: ${{ steps.argparse.outputs.archive_extension }}
+        BUILD_LIST: ${{ steps.argparse.outputs.build_list }}
+        TARGET: ${{ steps.argparse.outputs.target }}
+        PLATFORM: ${{ steps.argparse.outputs.platform }}
+        JDK_VERSION: ${{ steps.argparse.outputs.jdk_version }}
+        JDK_IMPL: ${{ steps.argparse.outputs.jdk_impl }}
+        TKG_REPO: ${{ steps.argparse.outputs.tkg_repo }}
       with:
         github-token: ${{secrets.GITHUB_TOKEN}}
         script: |
-          comment_body = `
+          const comment_body = `
           @${{ github.actor }} Build(s) started with the following parameters:
-          - sdk_resource: ${{ steps.argparse.outputs.sdk_resource }}
-          - customized_sdk_url: ${{ steps.argparse.outputs.customized_sdk_url }}
-          - archive_extension: ${{ steps.argparse.outputs.archive_extension }}
-          - build_list: ${{ steps.argparse.outputs.build_list }}
-          - target: ${{ steps.argparse.outputs.target }}
-          - platform: ${{ steps.argparse.outputs.platform }}
-          - jdk_version: ${{ steps.argparse.outputs.jdk_version }}
-          - jdk_impl: ${{ steps.argparse.outputs.jdk_impl }}
-          - tkg_repo: ${{ steps.argparse.outputs.tkg_repo }}
+          - sdk_resource: ${process.env.SDK_RESOURCE}
+          - customized_sdk_url: ${process.env.CUSTOMIZED_SDK_URL}
+          - archive_extension: ${process.env.ARCHIVE_EXTENSION}
+          - build_list: ${process.env.BUILD_LIST}
+          - target: ${process.env.TARGET}
+          - platform: ${process.env.PLATFORM}
+          - jdk_version: ${process.env.JDK_VERSION}
+          - jdk_impl: ${process.env.JDK_IMPL}
+          - tkg_repo: ${process.env.TKG_REPO}
 
           Workflow Run ID: [${{ steps.workflow_run_info.outputs.id }}](${{ steps.workflow_run_info.outputs.url }})
           `;
@@ -100,33 +118,48 @@ jobs:
             body: comment_body
           })
     - name: Echo parameters
+      env:
+        BUILD_PARAMETERS: ${{ steps.argparse.outputs.build_parameters }}
+        SDK_RESOURCE: ${{ steps.argparse.outputs.sdk_resource }}
+        CUSTOMIZED_SDK_URL: ${{ steps.argparse.outputs.customized_sdk_url }}
+        ARCHIVE_EXTENSION: ${{ steps.argparse.outputs.archive_extension }}
+        BUILD_LIST: ${{ steps.argparse.outputs.build_list }}
+        TARGET: ${{ steps.argparse.outputs.target }}
+        PLATFORM: ${{ steps.argparse.outputs.platform }}
+        JDK_VERSION: ${{ steps.argparse.outputs.jdk_version }}
+        JDK_IMPL: ${{ steps.argparse.outputs.jdk_impl }}
+        TKG_REPO: ${{ steps.argparse.outputs.tkg_repo }}
       run: |
-        echo build_parameters: ${{ steps.argparse.outputs.build_parameters }}
-        echo sdk_resource: ${{ steps.argparse.outputs.sdk_resource }}
-        echo customized_sdk_url: ${{ steps.argparse.outputs.customized_sdk_url }}
-        echo archive_extension: ${{ steps.argparse.outputs.archive_extension }}
-        echo build_list: ${{ steps.argparse.outputs.build_list }}
-        echo target: ${{ steps.argparse.outputs.target }}
-        echo platform: ${{ steps.argparse.outputs.platform }}
-        echo jdk_version: ${{ steps.argparse.outputs.jdk_version }}
-        echo jdk_impl: ${{ steps.argparse.outputs.jdk_impl }}
-        echo tkg_repo: ${{ steps.argparse.outputs.tkg_repo }}
+        echo "build_parameters: $BUILD_PARAMETERS"
+        echo "sdk_resource: $SDK_RESOURCE"
+        echo "customized_sdk_url: $CUSTOMIZED_SDK_URL"
+        echo "archive_extension: $ARCHIVE_EXTENSION"
+        echo "build_list: $BUILD_LIST"
+        echo "target: $TARGET"
+        echo "platform: $PLATFORM"
+        echo "jdk_version: $JDK_VERSION"
+        echo "jdk_impl: $JDK_IMPL"
+        echo "tkg_repo: $TKG_REPO"
 
   runBuild:
     runs-on: ${{ matrix.platform }}
     needs: parseComment
+    # Runs code from the PR: keep the token read-only.
+    permissions:
+      contents: read
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.parseComment.outputs.build_parameters) }}
     steps:
-    - uses: AdoptOpenJDK/install-jdk@v1
+    - uses: AdoptOpenJDK/install-jdk@2f15d3f82051aa50984186fc1184467d0d9f87d0 # v1
       if: matrix.sdk_resource != 'customized'
       with:
         version: ${{ matrix.jdk_version }}
         source: ${{ matrix.sdk_resource }}
         sourceType: 'buildType'
         impl: ${{ matrix.jdk_impl }}
-    - uses: AdoptOpenJDK/install-jdk@v1
+    - uses: AdoptOpenJDK/install-jdk@2f15d3f82051aa50984186fc1184467d0d9f87d0 # v1
       if: matrix.sdk_resource == 'customized'
       with:
         version: ${{ matrix.jdk_version }}
@@ -152,7 +185,7 @@ jobs:
             core.setFailed(`Request failed with error ${err}`)
           }
     - name: AQA
-      uses: adoptium/run-aqa@v2
+      uses: adoptium/run-aqa@6bacb4e732ad546eda1b09665b9067cdc87651f4 # v2
       with:
          build_list: ${{ matrix.build_list }}
          target: ${{ matrix.target }}
@@ -168,6 +201,8 @@ jobs:
 
   reportFailure:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     needs: [parseComment, runBuild]
     if: failure() && !needs.parseComment.outputs.failed
     steps:
@@ -189,6 +224,8 @@ jobs:
 
   reportCancelled:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     needs: [parseComment, runBuild]
     if: cancelled()
     steps:
@@ -210,6 +247,8 @@ jobs:
 
   reportSuccess:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     needs: [parseComment, runBuild]
     if: success()
     steps:

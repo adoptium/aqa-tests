@@ -8,6 +8,8 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/*.yml'
       - 'buildenv/**'
+permissions:
+  contents: read
 jobs:
   getBuildLists:
     runs-on: ubuntu-latest
@@ -15,7 +17,9 @@ jobs:
       buildLists: ${{ steps.locations_parse.outputs.build_lists }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jitterbit/get-changed-files@v1
+        with:
+          persist-credentials: false
+      - uses: jitterbit/get-changed-files@b17fbb00bdc0c0f63fcf166580804b4d2cdc2a42 # v1
         id: get_change
         continue-on-error: true
         with:
@@ -23,8 +27,11 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: parse locations
         id: locations_parse
+        env:
+          CHANGED_FILES: ${{ steps.get_change.outputs.all }}
         run: |
-          python3 ./.github/workflows/getBuildLists.py ${{ steps.get_change.outputs.all }}
+          # Intentionally unquoted: the space-delimited list must be split into separate arguments
+          python3 ./.github/workflows/getBuildLists.py $CHANGED_FILES
   testChangeBasedBuildListWithHotspotAndOpenj9:
     runs-on: ${{ matrix.os }}
     needs: getBuildLists
@@ -38,13 +45,15 @@ jobs:
         impl: [hotspot, openj9]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: AdoptOpenJDK/install-jdk@v1
+        with:
+          persist-credentials: false
+      - uses: AdoptOpenJDK/install-jdk@2f15d3f82051aa50984186fc1184467d0d9f87d0 # v1
         with:
           version: ${{ matrix.version }}
           source: 'nightly'
           impl: ${{ matrix.impl }}
       - name: AQA
-        uses: adoptium/run-aqa@v2
+        uses: adoptium/run-aqa@6bacb4e732ad546eda1b09665b9067cdc87651f4 # v2
         with:
           build_list: ${{ matrix.build_list }}
           target: '_sanity.regular'
