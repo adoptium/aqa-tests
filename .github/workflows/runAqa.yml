@@ -52,6 +52,7 @@ jobs:
         {
           echo "log<<${delimiter}"
           cat log.txt
+          echo
           echo "${delimiter}"
         } >> "$GITHUB_OUTPUT"
       id: output_log
