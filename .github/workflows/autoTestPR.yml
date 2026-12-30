@@ -60,7 +60,7 @@ jobs:
           fi
           printf 'title=%s\n' "$TITLE" >> "$GITHUB_OUTPUT"
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           path: 'tests'
           title: '${{ steps.title.outputs.title }}'
@@ -203,7 +203,7 @@ jobs:
       - name: Create Pull Request
         id: create-pr
         if: success()
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           path: 'tests'
           title: '${{ steps.parse.outputs.title }}'
