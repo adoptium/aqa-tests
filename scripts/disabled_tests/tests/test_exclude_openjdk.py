@@ -234,7 +234,8 @@ class TestResolveTargetsFromParams(TestCase):
         for params in ({'jdk': '11', 'variant': '../..'},
                        {'jdk': '11', 'impl': 'a/b'},
                        {'jdk': '../11'}):
-            with self.assertRaises(ExcludeCommandError):
+            with self.assertRaisesRegex(
+                    ExcludeCommandError, r'^Invalid (jdk version|impl value|variant value):'):
                 resolve_targets_from_params(params, self.temp_dir)
 
 
