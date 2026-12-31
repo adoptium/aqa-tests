@@ -192,6 +192,16 @@ class TestResolveTargetsFromParams(TestCase):
     def tearDown(self):
         shutil.rmtree(self.temp_dir)
     
+    def test_resolve_valhalla_with_impl(self):
+        file_path = os.path.join(self.excludes_dir, "ProblemList_openjdkvalhalla-openj9.txt")
+        with open(file_path, 'w') as f:
+            f.write("# Test file\n")
+
+        targets = resolve_targets_from_params({'jdk': 'valhalla', 'impl': 'openj9'}, self.temp_dir)
+
+        self.assertEqual([desc for desc, _ in targets], ['jdkvalhalla-openj9'])
+        self.assertEqual(targets[0][1], file_path)
+
     def test_resolve_specific_jdk_versions(self):
         params = {'jdk': '11,17,21'}
         targets = resolve_targets_from_params(params, self.temp_dir)
@@ -229,6 +239,16 @@ class TestResolveTargetsFromParams(TestCase):
             resolve_targets_from_params(params, self.temp_dir)
         
         self.assertIn("not found", str(cm.exception))
+
+    def test_resolve_rejects_path_traversal(self):
+        for params in ({'jdk': '11', 'variant': '../..'},
+                       {'jdk': '11', 'impl': 'a/b'},
+                       {'jdk': '../11'},
+                       {'jdk': 'valhalla/../11'},
+                       {'jdk': 'valhalla2'}):
+            with self.assertRaisesRegex(
+                    ExcludeCommandError, r'^Invalid (jdk version|impl value|variant value):'):
+                resolve_targets_from_params(params, self.temp_dir)
 
 
 class TestCheckExclusionExists(TestCase):
