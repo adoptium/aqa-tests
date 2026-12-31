@@ -230,6 +230,13 @@ class TestResolveTargetsFromParams(TestCase):
         
         self.assertIn("not found", str(cm.exception))
 
+    def test_resolve_rejects_path_traversal(self):
+        for params in ({'jdk': '11', 'variant': '../..'},
+                       {'jdk': '11', 'impl': 'a/b'},
+                       {'jdk': '../11'}):
+            with self.assertRaises(ExcludeCommandError):
+                resolve_targets_from_params(params, self.temp_dir)
+
 
 class TestCheckExclusionExists(TestCase):
     """Test checking if exclusion already exists."""

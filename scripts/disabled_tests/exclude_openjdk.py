@@ -149,6 +149,14 @@ def resolve_targets_from_params(optional_params: Dict[str, str], base_dir: str) 
     
     impl = optional_params.get('impl', '')  # e.g., 'openj9', 'sap'
     variant = optional_params.get('variant', '')  # e.g., 'alpine', 'eclipse', 'microsoft'
+
+    # These values are used to build file paths, so only allow plain names (no path separators or '..')
+    for v in jdk_versions:
+        if not re.fullmatch(r'[0-9]+', v):
+            raise ExcludeCommandError(f"Invalid jdk version: {v!r}")
+    for name, value in (('impl', impl), ('variant', variant)):
+        if value and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', value):
+            raise ExcludeCommandError(f"Invalid {name} value: {value!r}")
     
     targets = []
     
