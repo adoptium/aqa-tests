@@ -153,7 +153,7 @@ def resolve_targets_from_params(optional_params: Dict[str, str], base_dir: str) 
     # These values are used to build file paths, so only allow plain names (no path separators or '..').
     # A jdk version is a number, or "valhalla" (ProblemList_openjdkvalhalla-openj9.txt).
     for v in jdk_versions:
-        if not re.fullmatch(r'[0-9]+|valhalla', v):
+        if not re.fullmatch(r'(?:[0-9]+|valhalla)', v):
             raise ExcludeCommandError(f"Invalid jdk version: {v!r}")
     for name, value in (('impl', impl), ('variant', variant)):
         if value and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', value):

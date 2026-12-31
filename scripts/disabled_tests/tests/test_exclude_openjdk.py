@@ -246,7 +246,8 @@ class TestResolveTargetsFromParams(TestCase):
                        {'jdk': '../11'},
                        {'jdk': 'valhalla/../11'},
                        {'jdk': 'valhalla2'}):
-            with self.assertRaises(ExcludeCommandError):
+            with self.assertRaisesRegex(
+                    ExcludeCommandError, r'^Invalid (jdk version|impl value|variant value):'):
                 resolve_targets_from_params(params, self.temp_dir)
 
 
